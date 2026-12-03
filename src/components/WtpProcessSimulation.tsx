@@ -1,7 +1,6 @@
 import React, { useMemo } from 'react';
 import { useScada } from '@/contexts/ScadaContext';
 import SensorStatusStrip from './SensorStatusStrip';
-import OfflineTelemetryBanner from './OfflineTelemetryBanner';
 import { getLiveTagValue, isTagOffline } from '@/lib/telemetryQuality';
 import { useNowTick } from '@/hooks/useTagConnection';
 
@@ -20,11 +19,10 @@ import { useNowTick } from '@/hooks/useTagConnection';
 // ────────────────────────────────────────────────────────────
 // CIRCULAR GAUGE (matching Intake/OHT quality)
 // ────────────────────────────────────────────────────────────
-interface GaugeProps { cx: number; cy: number; r: number; value: number; min: number; max: number; label: string; unit: string; offline?: boolean; }
+interface GaugeProps { cx: number; cy: number; r: number; value: number; min: number; max: number; label: string; unit: string; }
 
-const Gauge: React.FC<GaugeProps> = ({ cx, cy, r, value, min, max, label, unit, offline = false }) => {
-  const effectiveVal = offline ? min : value;
-  const pNorm = offline ? 0 : Math.max(0, Math.min(1, (effectiveVal - min) / (max - min)));
+const Gauge: React.FC<GaugeProps> = ({ cx, cy, r, value, min, max, label, unit }) => {
+  const pNorm = Math.max(0, Math.min(1, (value - min) / (max - min)));
   const pct = pNorm * 100;
   const nAngle = -135 + pNorm * 270;
   const nLen = r - 14;
@@ -134,10 +132,10 @@ const Gauge: React.FC<GaugeProps> = ({ cx, cy, r, value, min, max, label, unit, 
 
       {/* Value box */}
       <rect x={cx - 38} y={cy + r + 12} width={76} height={30} rx={5}
-        fill="hsl(var(--card))" stroke={offline ? 'hsl(var(--destructive) / 0.4)' : 'hsl(var(--border))'} strokeWidth="1" />
-      <text x={cx} y={cy + r + 32} textAnchor="middle" fill={offline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'}
+        fill="hsl(var(--card))" stroke="hsl(var(--border))" strokeWidth="1" />
+      <text x={cx} y={cy + r + 32} textAnchor="middle" fill="hsl(var(--foreground))"
         style={{ fontSize: '15px', fontWeight: 800, fontFamily: "ui-monospace, monospace" }}>
-        {offline ? '--.-' : value.toFixed(1)} <tspan fontSize="10" fill="hsl(var(--muted-foreground))" fontWeight="600">{unit}</tspan>
+        {value.toFixed(1)} <tspan fontSize="10" fill="hsl(var(--muted-foreground))" fontWeight="600">{unit}</tspan>
       </text>
     </g>
   );
@@ -148,12 +146,12 @@ const Gauge: React.FC<GaugeProps> = ({ cx, cy, r, value, min, max, label, unit, 
 // ────────────────────────────────────────────────────────────
 
 // pH Analyzer
-const InlinePhAnalyzer: React.FC<{ x: number; y: number; w: number; h: number; value: number; label: string; offline?: boolean }> = ({ x, y, w, h, value, label, offline = false }) => {
-  const isNormal = !offline && value >= 6.5 && value <= 8.5;
-  const isAcidic = !offline && value < 6.5 && value > 0;
-  const isAlkaline = !offline && value > 8.5;
+const InlinePhAnalyzer: React.FC<{ x: number; y: number; w: number; h: number; value: number; label: string }> = ({ x, y, w, h, value, label }) => {
+  const isNormal = value >= 6.5 && value <= 8.5;
+  const isAcidic = value < 6.5 && value > 0;
+  const isAlkaline = value > 8.5;
   const getPhColor = () => {
-    if (offline || value <= 0) return 'hsl(var(--muted-foreground))';
+    if (value <= 0) return 'hsl(var(--muted-foreground))';
     if (value < 3) return 'hsl(0 85% 50%)';
     if (value < 5) return 'hsl(25 90% 55%)';
     if (value < 6.5) return 'hsl(45 90% 55%)';
@@ -161,9 +159,9 @@ const InlinePhAnalyzer: React.FC<{ x: number; y: number; w: number; h: number; v
     if (value < 10) return 'hsl(200 75% 55%)';
     return 'hsl(240 70% 55%)';
   };
-  const getStatusColor = () => offline ? 'hsl(var(--destructive))' : isNormal ? 'hsl(var(--success))' : isAcidic ? 'hsl(0 80% 55%)' : isAlkaline ? 'hsl(240 70% 60%)' : 'hsl(var(--muted-foreground))';
-  const statusLabel = offline ? 'OFFLINE' : isNormal ? 'NORMAL' : isAcidic ? 'ACIDIC' : isAlkaline ? 'ALKALINE' : '---';
-  const pointerX = 18 + ((offline ? 0 : value) / 14) * 64;
+  const getStatusColor = () => isNormal ? 'hsl(var(--success))' : isAcidic ? 'hsl(0 80% 55%)' : isAlkaline ? 'hsl(240 70% 60%)' : 'hsl(var(--muted-foreground))';
+  const statusLabel = isNormal ? 'NORMAL' : isAcidic ? 'ACIDIC' : isAlkaline ? 'ALKALINE' : '---';
+  const pointerX = 18 + (value / 14) * 64;
   const uid = label.replace(/[\s\/()#+]/g, '');
 
   return (
@@ -201,14 +199,14 @@ const InlinePhAnalyzer: React.FC<{ x: number; y: number; w: number; h: number; v
       {/* Label */}
       <text x="50" y="17" textAnchor="middle" fill="hsl(var(--muted-foreground))" style={{ fontSize: '5.5px', fontWeight: 600, letterSpacing: '1px' }}>● {label}</text>
       {/* LED */}
-      <circle cx="14" cy="14.5" r="2.5" fill={!offline && value > 0 ? '#22c55e' : '#ef4444'}>
-        {!offline && value > 0 && <animate attributeName="opacity" values="1;0.5;1" dur="2s" repeatCount="indefinite" />}
+      <circle cx="14" cy="14.5" r="2.5" fill={value > 0 ? '#22c55e' : '#ef4444'}>
+        {value > 0 && <animate attributeName="opacity" values="1;0.5;1" dur="2s" repeatCount="indefinite" />}
       </circle>
       {/* LCD */}
       <rect x="16" y="21" width="68" height="34" rx="3" fill="hsl(var(--secondary))" stroke="hsl(var(--border))" strokeWidth="0.8" />
       <rect x="18" y="23" width="64" height="30" rx="2" fill="hsl(var(--background))" />
       <text x="50" y="30" textAnchor="middle" fill="hsl(var(--muted-foreground))" style={{ fontSize: '6px', fontFamily: 'ui-monospace, monospace' }}>pH</text>
-      <text x="50" y="47" textAnchor="middle" fill={getPhColor()} style={{ fontSize: '17px', fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{offline ? '--.--' : value.toFixed(2)}</text>
+      <text x="50" y="47" textAnchor="middle" fill={getPhColor()} style={{ fontSize: '17px', fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{value.toFixed(2)}</text>
       {/* pH Spectrum */}
       <rect x="18" y="60" width="64" height="6" rx="2" fill={`url(#ph-spec-${uid})`} opacity="0.6" />
       <rect x="18" y="60" width="64" height="6" rx="2" fill="none" stroke="hsl(var(--border))" strokeWidth="0.5" />
@@ -245,14 +243,14 @@ const InlinePhAnalyzer: React.FC<{ x: number; y: number; w: number; h: number; v
 };
 
 // Chlorine Analyzer
-const InlineClAnalyzer: React.FC<{ x: number; y: number; w: number; h: number; value: number; offline?: boolean }> = ({ x, y, w, h, value, offline = false }) => {
+const InlineClAnalyzer: React.FC<{ x: number; y: number; w: number; h: number; value: number }> = ({ x, y, w, h, value }) => {
   const max = 5;
-  const pct = offline ? 0 : Math.min(100, Math.max(0, (value / max) * 100));
-  const isNormal = !offline && value >= 0.2 && value <= 2.0;
-  const isLow = !offline && value < 0.2;
-  const isHigh = !offline && value > 2.0;
-  const getCol = () => offline ? 'hsl(var(--destructive))' : isNormal ? 'hsl(var(--success))' : isHigh ? 'hsl(var(--destructive))' : 'hsl(var(--warning))';
-  const statusLabel = offline ? 'OFFLINE' : isNormal ? 'NORMAL' : isLow ? 'LOW' : 'HIGH';
+  const pct = Math.min(100, Math.max(0, (value / max) * 100));
+  const isNormal = value >= 0.2 && value <= 2.0;
+  const isLow = value < 0.2;
+  const isHigh = value > 2.0;
+  const getCol = () => isNormal ? 'hsl(var(--success))' : isHigh ? 'hsl(var(--destructive))' : 'hsl(var(--warning))';
+  const statusLabel = isNormal ? 'NORMAL' : isLow ? 'LOW' : 'HIGH';
 
   return (
     <svg x={x} y={y} width={w} height={h} viewBox="0 0 100 130" style={{ filter: 'drop-shadow(0 3px 8px rgba(0,0,0,0.2))' }}>
@@ -279,14 +277,14 @@ const InlineClAnalyzer: React.FC<{ x: number; y: number; w: number; h: number; v
           <line x1={cx - 1.5} y1={cy} x2={cx + 1.5} y2={cy} stroke="hsl(var(--muted-foreground))" strokeOpacity="0.4" strokeWidth="0.6" /></g>
       ))}
       <text x="50" y="17" textAnchor="middle" fill="hsl(var(--muted-foreground))" style={{ fontSize: '5.5px', fontWeight: 600, letterSpacing: '1px' }}>● CHLORINE</text>
-      <circle cx="14" cy="14.5" r="2.5" fill={!offline && value > 0 ? '#22c55e' : '#ef4444'}>
-        {!offline && value > 0 && <animate attributeName="opacity" values="1;0.5;1" dur="2s" repeatCount="indefinite" />}
+      <circle cx="14" cy="14.5" r="2.5" fill={value > 0 ? '#22c55e' : '#ef4444'}>
+        {value > 0 && <animate attributeName="opacity" values="1;0.5;1" dur="2s" repeatCount="indefinite" />}
       </circle>
       {/* LCD */}
       <rect x="16" y="21" width="68" height="32" rx="3" fill="hsl(var(--secondary))" stroke="hsl(var(--border))" strokeWidth="0.8" />
       <rect x="18" y="23" width="64" height="28" rx="2" fill="hsl(var(--background))" />
       <text x="50" y="29" textAnchor="middle" fill="hsl(var(--muted-foreground))" style={{ fontSize: '6px', fontFamily: 'ui-monospace, monospace' }}>mg/L</text>
-      <text x="50" y="43" textAnchor="middle" fill={offline ? 'hsl(var(--muted-foreground))' : getCol()} style={{ fontSize: '16px', fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{offline ? '--.--' : value.toFixed(2)}</text>
+      <text x="50" y="43" textAnchor="middle" fill={getCol()} style={{ fontSize: '16px', fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{value.toFixed(2)}</text>
       {/* LEDs */}
       <circle cx="26" cy="60" r="3" fill={isLow ? 'hsl(var(--warning))' : 'hsl(var(--muted))'} stroke="hsl(var(--border))" strokeWidth="0.5" filter={isLow ? 'url(#cl-glow-wtp)' : undefined} />
       <text x="26" y="67" textAnchor="middle" fill="hsl(var(--muted-foreground))" style={{ fontSize: '4.5px' }}>LOW</text>
@@ -319,14 +317,14 @@ const InlineClAnalyzer: React.FC<{ x: number; y: number; w: number; h: number; v
 };
 
 // Turbidity Analyzer
-const InlineTaAnalyzer: React.FC<{ x: number; y: number; w: number; h: number; value: number; label: string; offline?: boolean }> = ({ x, y, w, h, value, label, offline = false }) => {
+const InlineTaAnalyzer: React.FC<{ x: number; y: number; w: number; h: number; value: number; label: string }> = ({ x, y, w, h, value, label }) => {
   const max = 100;
-  const pct = offline ? 0 : Math.min(100, Math.max(0, (value / max) * 100));
-  const isGood = !offline && value <= 5;
-  const isWarning = !offline && value > 5 && value <= 10;
-  const isDanger = !offline && value > 10;
-  const getCol = () => offline ? 'hsl(var(--destructive))' : isGood ? 'hsl(var(--success))' : isWarning ? 'hsl(var(--warning))' : 'hsl(var(--destructive))';
-  const statusLabel = offline ? 'OFFLINE' : isGood ? 'CLEAR' : isWarning ? 'CAUTION' : 'TURBID';
+  const pct = Math.min(100, Math.max(0, (value / max) * 100));
+  const isGood = value <= 5;
+  const isWarning = value > 5 && value <= 10;
+  const isDanger = value > 10;
+  const getCol = () => isGood ? 'hsl(var(--success))' : isWarning ? 'hsl(var(--warning))' : 'hsl(var(--destructive))';
+  const statusLabel = isGood ? 'CLEAR' : isWarning ? 'CAUTION' : 'TURBID';
   const waterOpacity = Math.min(0.15 + (value / max) * 0.6, 0.75);
   const waterColor = isGood ? 'hsl(200 60% 60%)' : isWarning ? 'hsl(40 70% 55%)' : 'hsl(25 65% 45%)';
   const uid = label.replace(/[\s\/()#+]/g, '');
@@ -356,12 +354,12 @@ const InlineTaAnalyzer: React.FC<{ x: number; y: number; w: number; h: number; v
           <line x1={cx - 1.5} y1={cy} x2={cx + 1.5} y2={cy} stroke="hsl(var(--muted-foreground))" strokeOpacity="0.4" strokeWidth="0.6" /></g>
       ))}
       <text x="50" y="17" textAnchor="middle" fill="hsl(var(--muted-foreground))" style={{ fontSize: '5px', fontWeight: 600, letterSpacing: '1px' }}>●{label}</text>
-      <circle cx="14" cy="14.5" r="2.5" fill={!offline && value > 0 ? '#22c55e' : '#ef4444'} />
+      <circle cx="14" cy="14.5" r="2.5" fill={value > 0 ? '#22c55e' : '#ef4444'} />
       {/* LCD */}
       <rect x="16" y="21" width="68" height="32" rx="3" fill="hsl(var(--secondary))" stroke="hsl(var(--border))" strokeWidth="0.8" />
       <rect x="18" y="23" width="64" height="28" rx="2" fill="hsl(var(--background))" />
       <text x="50" y="29" textAnchor="middle" fill="hsl(var(--muted-foreground))" style={{ fontSize: '6px', fontFamily: 'ui-monospace, monospace' }}>NTU</text>
-      <text x="50" y="45" textAnchor="middle" fill={offline ? 'hsl(var(--muted-foreground))' : getCol()} style={{ fontSize: '16px', fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{offline ? '--.--' : value.toFixed(2)}</text>
+      <text x="50" y="45" textAnchor="middle" fill={getCol()} style={{ fontSize: '16px', fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{value.toFixed(2)}</text>
       {/* Bar */}
       <rect x="18" y="58" width="64" height="6" rx="2" fill="hsl(var(--secondary))" stroke="hsl(var(--border))" strokeWidth="0.5" />
       <rect x="18" y="58" width={64 * (5 / max)} height="6" rx="2" fill="hsl(var(--success) / 0.1)" />
@@ -559,19 +557,6 @@ const WtpProcessSimulation: React.FC = () => {
   const temTag = findTag('WTP-TEM');
   const headerPtTag = findTag('WTP-HeaderPT');
 
-  const flowInOffline = isTagOffline(flowInTag, now);
-  const flowOutOffline = isTagOffline(flowOutTag, now);
-  const ltBwOffline = isTagOffline(ltBwTag, now);
-  const ltCwOffline = isTagOffline(ltCwTag, now);
-  const phInOffline = isTagOffline(phInTag, now);
-  const taInOffline = isTagOffline(taInTag, now);
-  const phOutOffline = isTagOffline(phOutTag, now);
-  const clOutOffline = isTagOffline(clOutTag, now);
-  const taOutOffline = isTagOffline(taOutTag, now);
-  const totInOffline = isTagOffline(totInTag, now);
-  const totOutOffline = isTagOffline(totOutTag, now);
-  const temOffline = isTagOffline(temTag, now);
-
   // Extract live tag values (offline tags return 0 so cached values never drive the mimic)
   const flowInVal = getLiveTagValue(flowInTag, 0, now);
   const flowOutVal = getLiveTagValue(flowOutTag, 0, now);
@@ -595,12 +580,10 @@ const WtpProcessSimulation: React.FC = () => {
   const pt1Val = getLiveTagValue(pt1Tag, 0, now);
   const pt2Val = getLiveTagValue(pt2Tag, 0, now);
   const headerPtVal = getLiveTagValue(headerPtTag, 0, now); // PT_3 = Combined Header Pressure
-  const combinedPtOffline = isTagOffline(headerPtTag, now) && pt1Offline && pt2Offline;
 
   const pump1On = (!pt1Offline && pt1Tag?.status === 'connected' && pt1Val > 1.5) || (!isTagOffline(pump1Tag, now) && pump1Tag?.status === 'connected' && pump1Tag?.value === 1);
   const pump2On = (!pt2Offline && pt2Tag?.status === 'connected' && pt2Val > 1.5) || (!isTagOffline(pump2Tag, now) && pump2Tag?.status === 'connected' && pump2Tag?.value === 1);
   const anyPumpOn = pump1On || pump2On;
-  const allWtpOffline = wtpTags.filter(t => !t.notInstalled && t.instrumentType !== 'pump').every(t => isTagOffline(t, now));
 
   // Combined header pressure: use direct PLC reading (PT_3/WTP-HeaderPT) if available,
   // otherwise derive from individual pump PT readings
@@ -779,14 +762,10 @@ const WtpProcessSimulation: React.FC = () => {
   };
 
   // Level bar helper
-  const drawLevelBar = (lx: number, ly: number, lw: number, lh: number, level: number, lLabel: string, color: string, offline: boolean = false) => {
-    const fillH = offline ? 0 : (Math.min(100, Math.max(0, level)) / 100) * lh;
-    const statusColor = offline
-      ? 'hsl(var(--destructive))'
-      : level >= 70 ? 'hsl(var(--success))' : level >= 40 ? 'hsl(var(--warning))' : 'hsl(var(--destructive))';
-    const statusText = offline
-      ? 'OFF'
-      : level >= 70 ? 'GOOD' : level >= 40 ? 'MED' : level > 0 ? 'LOW' : 'EMPTY';
+  const drawLevelBar = (lx: number, ly: number, lw: number, lh: number, level: number, lLabel: string, color: string) => {
+    const fillH = (Math.min(100, Math.max(0, level)) / 100) * lh;
+    const statusColor = level >= 70 ? 'hsl(var(--success))' : level >= 40 ? 'hsl(var(--warning))' : 'hsl(var(--destructive))';
+    const statusText = level >= 70 ? 'GOOD' : level >= 40 ? 'MED' : level > 0 ? 'LOW' : 'EMPTY';
     return (
       <g>
         <text x={lx + lw / 2} y={ly - 10} textAnchor="middle" fontSize="12" fontWeight="800" fill="hsl(var(--foreground))">{lLabel}</text>
@@ -808,7 +787,7 @@ const WtpProcessSimulation: React.FC = () => {
           );
         })}
         <rect x={lx - 6} y={ly + lh + 6} width={lw + 12} height={40} rx={5} fill="hsl(var(--card))" stroke="hsl(var(--border))" strokeWidth="1" />
-        <text x={lx + lw / 2} y={ly + lh + 23} textAnchor="middle" fontSize="14" fontWeight="800" fill={offline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'} fontFamily="ui-monospace, monospace">{offline ? '--.-%' : `${level.toFixed(1)}%`}</text>
+        <text x={lx + lw / 2} y={ly + lh + 23} textAnchor="middle" fontSize="14" fontWeight="800" fill="hsl(var(--foreground))" fontFamily="ui-monospace, monospace">{level.toFixed(1)}%</text>
         <text x={lx + lw / 2} y={ly + lh + 38} textAnchor="middle" fontSize="10" fontWeight="900" fill={statusColor}>{statusText}</text>
       </g>
     );
@@ -835,7 +814,6 @@ const WtpProcessSimulation: React.FC = () => {
 
   return (
     <div className="w-full premium-card rounded-xl p-3 md:p-5 animate-fade-in overflow-x-auto" style={{ WebkitOverflowScrolling: 'touch' }}>
-      <OfflineTelemetryBanner tags={wtpTags} stationName="Water Treatment Plant (WTP)" />
       <SensorStatusStrip
         tags={wtpTags}
         sensorIds={[
@@ -894,8 +872,8 @@ const WtpProcessSimulation: React.FC = () => {
         <text x={850} y={30} textAnchor="middle" fontSize="32" fontWeight="900" fill="hsl(var(--foreground))" letterSpacing="2px">
           WATER TREATMENT PLANT — PROCESS FLOW
         </text>
-        <text x={850} y={52} textAnchor="middle" fontSize="16" fontWeight="600" fill={allWtpOffline ? 'hsl(var(--destructive))' : 'hsl(var(--muted-foreground))'}>
-          {allWtpOffline ? 'Mohgaon WTP | AMRUT 2.0 | OFFLINE (No RTU Data)' : 'Mohgaon WTP | AMRUT 2.0 | Live SCADA Mimic'}
+        <text x={850} y={52} textAnchor="middle" fontSize="16" fontWeight="600" fill="hsl(var(--muted-foreground))">
+          Mohgaon WTP | AMRUT 2.0 | Live SCADA Mimic
         </text>
 
         {/* ═══ GROUND ═══ */}
@@ -922,8 +900,8 @@ const WtpProcessSimulation: React.FC = () => {
                 <rect x={efmInX - hW / 2} y={hTop + 12} width={hW} height={hH} rx={5} fill="hsl(199 89% 48% / 0.9)" stroke="hsl(var(--border))" strokeWidth="1.2" />
                 <rect x={efmInX - 32} y={hTop + 22} width={64} height={30} rx={3} fill="hsl(var(--secondary))" stroke="hsl(var(--border))" strokeWidth="0.8" />
                 <rect x={efmInX - 30} y={hTop + 24} width={60} height={26} rx={2} fill="hsl(142 71% 45% / 0.08)" />
-                <text x={efmInX} y={hTop + 43} textAnchor="middle" fill={flowInOffline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'} style={{ fontSize: '16px', fontFamily: 'ui-monospace, monospace', fontWeight: 800 }}>
-                  {flowInOffline ? '--.--' : flowInVal.toFixed(2)}
+                <text x={efmInX} y={hTop + 43} textAnchor="middle" fill="hsl(var(--foreground))" style={{ fontSize: '16px', fontFamily: 'ui-monospace, monospace', fontWeight: 800 }}>
+                  {flowInVal.toFixed(2)}
                 </text>
                 {/* Neck connects to pipe */}
                 <rect x={efmInX - nW / 2} y={hTop + 12 + hH} width={nW} height={inletPipeY - (hTop + 12 + hH) - pipeW / 2} fill="#64748b" stroke="#475569" strokeWidth="1" />
@@ -931,15 +909,15 @@ const WtpProcessSimulation: React.FC = () => {
 
                 <rect x={efmInX - 80} y={inletPipeY + 24} width={160} height={44} rx={8} fill="hsl(199 89% 48% / 0.06)" stroke="hsl(199 89% 48% / 0.4)" strokeWidth="1" />
                 <text x={efmInX} y={inletPipeY + 39} textAnchor="middle" fontSize="11" fontWeight="700" fill="hsl(199 89% 55%)" letterSpacing="0.8px">FLOW RATE</text>
-                <text x={efmInX} y={inletPipeY + 58} textAnchor="middle" fontSize="20" fontWeight="900" fill={flowInOffline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'} fontFamily="ui-monospace">
-                  {flowInOffline ? '--.-' : flowInVal.toFixed(1)} <tspan fontSize="11" fill="hsl(var(--muted-foreground))" fontWeight="600">m³/h</tspan>
+                <text x={efmInX} y={inletPipeY + 58} textAnchor="middle" fontSize="20" fontWeight="900" fill="hsl(var(--foreground))" fontFamily="ui-monospace">
+                  {flowInVal.toFixed(1)} <tspan fontSize="11" fill="hsl(var(--muted-foreground))" fontWeight="600">m³/h</tspan>
                 </text>
 
                 {/* ═══ INLET TOTALIZER ═══ */}
                 {(() => {
                   const tx = efmInX, ty = inletPipeY + 105;
-                  const digits = totInOffline ? Array(8).fill('-') : Math.floor(totInVal).toString().padStart(8, '0').split('');
-                  const dec = totInOffline ? '--' : (totInVal % 1).toFixed(2).substring(2);
+                  const digits = Math.floor(totInVal).toString().padStart(8, '0').split('');
+                  const dec = (totInVal % 1).toFixed(2).substring(2);
                   const dW = 15, dH = 24, gp = 2;
                   const totW = 10 * dW + 9 * gp + 4 + 20;
                   return (
@@ -976,9 +954,9 @@ const WtpProcessSimulation: React.FC = () => {
             return (
               <g>
                 {/* pH Inlet Analyzer */}
-                <InlinePhAnalyzer x={analyzerBaseX} y={analyzerY} w={aW} h={aH} value={phInVal} label="pH INLET" offline={phInOffline} />
+                <InlinePhAnalyzer x={analyzerBaseX} y={analyzerY} w={aW} h={aH} value={phInVal} label="pH INLET" />
                 {/* Turbidity Inlet Analyzer */}
-                <InlineTaAnalyzer x={analyzerBaseX + aW + 15} y={analyzerY} w={aW} h={aH} value={taInVal} label="TURB.INLET" offline={taInOffline} />
+                <InlineTaAnalyzer x={analyzerBaseX + aW + 15} y={analyzerY} w={aW} h={aH} value={taInVal} label="TURB.INLET" />
                 {/* Pipe connection nubs */}
                 <rect x={analyzerBaseX + 48} y={inletPipeY - pipeW / 2 - 3} width={6} height={pipeW / 2 + 3} rx={1} fill={pDark} />
                 <rect x={analyzerBaseX + aW + 15 + 48} y={inletPipeY - pipeW / 2 - 3} width={6} height={pipeW / 2 + 3} rx={1} fill={pDark} />
@@ -1351,7 +1329,7 @@ const WtpProcessSimulation: React.FC = () => {
           <text x={bwTankX + bwTankW / 2} y={bwTankY - 10} textAnchor="middle" fontSize="10" fontWeight="800" fill="hsl(var(--foreground))">BACKWASH</text>
           {/* Connecting pipe: filter ↔ backwash tank */}
           {drawPipe(`M ${filterX + 12} ${processY} L ${filterX + 12} ${bwTankY + bwTankH}`, 10, false)}
-          {drawLevelBar(bwTankX + bwTankW + 14, bwTankY, 32, bwTankH, ltBwVal, "LT-BW", "#f59e0b", ltBwOffline)}
+          {drawLevelBar(bwTankX + bwTankW + 14, bwTankY, 32, bwTankH, ltBwVal, "LT-BW", "#f59e0b")}
         </g>
 
         {/* ═══ SECTION 6: CHLORINATION ═══ */}
@@ -1430,16 +1408,12 @@ const WtpProcessSimulation: React.FC = () => {
           <rect x={cwrX + cwrW / 2 - 56} y={cwrY + 14} width={112} height={48} rx={3} fill="hsl(var(--background))" opacity="0.95" />
           <text x={cwrX + cwrW / 2} y={cwrY + 28} textAnchor="middle" fontSize="9" fontWeight="700" fill="hsl(var(--muted-foreground))" fontFamily="ui-monospace, monospace" letterSpacing="1.2px">CWR LEVEL</text>
           {(() => {
-            const cwStatusColor = ltCwOffline
-              ? 'hsl(var(--destructive))'
-              : cwLevelPct >= 70 ? 'hsl(var(--success))' : cwLevelPct >= 40 ? 'hsl(var(--warning))' : 'hsl(var(--destructive))';
-            const cwStatusText = ltCwOffline
-              ? 'OFFLINE'
-              : cwLevelPct >= 70 ? 'GOOD' : cwLevelPct >= 40 ? 'MEDIUM' : cwLevelPct > 0 ? 'LOW' : 'EMPTY';
+            const cwStatusColor = cwLevelPct >= 70 ? 'hsl(var(--success))' : cwLevelPct >= 40 ? 'hsl(var(--warning))' : 'hsl(var(--destructive))';
+            const cwStatusText = cwLevelPct >= 70 ? 'GOOD' : cwLevelPct >= 40 ? 'MEDIUM' : cwLevelPct > 0 ? 'LOW' : 'EMPTY';
             return (
               <>
-                <text x={cwrX + cwrW / 2} y={cwrY + 50} textAnchor="middle" fontSize="22" fontWeight="800" fill={ltCwOffline ? 'hsl(var(--muted-foreground))' : cwStatusColor} fontFamily="ui-monospace, monospace">
-                  {ltCwOffline ? '--.-' : ltCwVal.toFixed(1)}<tspan fontSize="12" fill="hsl(var(--muted-foreground))"> %</tspan>
+                <text x={cwrX + cwrW / 2} y={cwrY + 50} textAnchor="middle" fontSize="22" fontWeight="800" fill={cwStatusColor} fontFamily="ui-monospace, monospace">
+                  {ltCwVal.toFixed(1)}<tspan fontSize="12" fill="hsl(var(--muted-foreground))"> %</tspan>
                 </text>
                 <text x={cwrX + cwrW / 2} y={cwrY + 62} textAnchor="middle" fontSize="9" fontWeight="900" fill={cwStatusColor}>{cwStatusText}</text>
               </>
@@ -1447,12 +1421,12 @@ const WtpProcessSimulation: React.FC = () => {
           })()}
 
           {/* CWR label rendered later (after pipes) to prevent overlap */}
-          {drawLevelBar(cwrX + cwrW + 18, cwrY, 34, cwrH, ltCwVal, "LT-CW", "#0ea5e9", ltCwOffline)}
+          {drawLevelBar(cwrX + cwrW + 18, cwrY, 34, cwrH, ltCwVal, "LT-CW", "#0ea5e9")}
 
           {/* ═══ OUTLET TEMPERATURE SENSOR (Classic Glass Thermometer) ═══ */}
           {(() => {
-            const pct = temOffline ? 0 : Math.max(0, Math.min(100, (temVal / 60) * 100));
-            const temColor = temOffline ? 'hsl(var(--muted-foreground))' : pct > 80 ? '#ef4444' : pct > 60 ? '#f97316' : pct > 30 ? '#22c55e' : '#38bdf8';
+            const pct = Math.max(0, Math.min(100, (temVal / 60) * 100));
+            const temColor = pct > 80 ? '#ef4444' : pct > 60 ? '#f97316' : pct > 30 ? '#22c55e' : '#38bdf8';
             
             // Shifted well to the right (x = cwrX + cwrW + 155) so LT-CW 50% line is completely clear
             const tX = cwrX + cwrW + 155;
@@ -1539,7 +1513,7 @@ const WtpProcessSimulation: React.FC = () => {
                   fill="hsl(var(--card))" stroke="hsl(var(--border))" strokeWidth="1.5" />
                 <text x={tX} y={bulbCy + bulbR + 26} textAnchor="middle"
                   className="font-mono" style={{ fontSize: "16px", fontWeight: 800, fill: temColor }}>
-                  {temOffline ? '--.-' : temVal.toFixed(1)}
+                  {temVal.toFixed(1)}
                   <tspan fontSize="11" fill="hsl(var(--muted-foreground))" fontWeight={600}> °C</tspan>
                 </text>
                 <text x={tX} y={bulbCy + bulbR + 38} textAnchor="middle"
@@ -1556,7 +1530,7 @@ const WtpProcessSimulation: React.FC = () => {
 
         {/* ═══ COMBINED PRESSURE GAUGES ABOVE Headers ═══ */}
         <g>
-          <Gauge cx={comGaugeX} cy={comGaugeCenterY} r={comGaugeR} value={combinedPt} min={0} max={10} label="PT COM" unit="Bar" offline={combinedPtOffline} />
+          <Gauge cx={comGaugeX} cy={comGaugeCenterY} r={comGaugeR} value={combinedPt} min={0} max={10} label="PT COM" unit="Bar" />
         </g>
 
         {/* ═══ SECTION 10: DISCHARGE HEADER + RISERS + MERGE ═══ */}
@@ -1646,7 +1620,6 @@ const WtpProcessSimulation: React.FC = () => {
             const outletX = px + pumpOutletOffsetX;
             const tapY = pumpRowY + pumpH + 4;
             const gaugeTopY = ptGaugeY - ptGaugeR - 8;
-            const isPtOffline = i === 0 ? pt1Offline : pt2Offline;
             return (
               <g key={`pt-${i}`}>
                 {/* Thin impulse line from pump discharge down to PT gauge */}
@@ -1654,7 +1627,7 @@ const WtpProcessSimulation: React.FC = () => {
                   stroke="hsl(var(--muted-foreground))" strokeWidth="1.5" strokeDasharray="4 3" opacity="0.7" />
                 <circle cx={outletX} cy={tapY} r="2.5" fill="hsl(var(--muted-foreground))" opacity="0.8" />
                 <circle cx={outletX} cy={gaugeTopY} r="2.5" fill="hsl(var(--muted-foreground))" opacity="0.8" />
-                <Gauge cx={gaugeX} cy={ptGaugeY} r={ptGaugeR} value={ptVals[i]} min={0} max={10} label={ptLabels[i]} unit="Bar" offline={isPtOffline} />
+                <Gauge cx={gaugeX} cy={ptGaugeY} r={ptGaugeR} value={ptVals[i]} min={0} max={10} label={ptLabels[i]} unit="Bar" />
               </g>
             );
           })}
@@ -1674,8 +1647,8 @@ const WtpProcessSimulation: React.FC = () => {
                   fill="hsl(38 92% 50% / 0.85)" stroke="hsl(var(--border))" strokeWidth="1" />
                 <rect x={efmX - hW / 2} y={efmTopY + 12} width={hW} height={hH} rx={5} fill="hsl(38 92% 50% / 0.9)" stroke="hsl(var(--border))" strokeWidth="1.2" />
                 <rect x={efmX - 32} y={efmTopY + 22} width={64} height={30} rx={3} fill="hsl(var(--secondary))" stroke="hsl(var(--border))" strokeWidth="0.8" />
-                <text x={efmX} y={efmTopY + 43} textAnchor="middle" fill={flowOutOffline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'} style={{ fontSize: '16px', fontFamily: 'ui-monospace, monospace', fontWeight: 800 }}>
-                  {flowOutOffline ? '--.--' : flowOutVal.toFixed(2)}
+                <text x={efmX} y={efmTopY + 43} textAnchor="middle" fill="hsl(var(--foreground))" style={{ fontSize: '16px', fontFamily: 'ui-monospace, monospace', fontWeight: 800 }}>
+                  {flowOutVal.toFixed(2)}
                 </text>
                 {/* Neck connects to merged outlet pipe */}
                 <rect x={efmX - nW / 2} y={efmTopY + 12 + hH} width={nW} height={(mergeY - 15) - (efmTopY + 12 + hH)} fill="#64748b" stroke="#475569" strokeWidth="1" />
@@ -1684,8 +1657,8 @@ const WtpProcessSimulation: React.FC = () => {
 
                 <rect x={efmX - 80} y={mergeY + 24} width={160} height={44} rx={8} fill="hsl(38 92% 50% / 0.06)" stroke="hsl(38 92% 50% / 0.4)" strokeWidth="1" />
                 <text x={efmX} y={mergeY + 39} textAnchor="middle" fontSize="11" fontWeight="700" fill="hsl(38 92% 55%)" letterSpacing="0.8px">FLOW RATE</text>
-                <text x={efmX} y={mergeY + 58} textAnchor="middle" fontSize="20" fontWeight="900" fill={flowOutOffline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'} fontFamily="ui-monospace">
-                  {flowOutOffline ? '--.-' : flowOutVal.toFixed(1)} <tspan fontSize="11" fill="hsl(var(--muted-foreground))" fontWeight="600">m³/h</tspan>
+                <text x={efmX} y={mergeY + 58} textAnchor="middle" fontSize="20" fontWeight="900" fill="hsl(var(--foreground))" fontFamily="ui-monospace">
+                  {flowOutVal.toFixed(1)} <tspan fontSize="11" fill="hsl(var(--muted-foreground))" fontWeight="600">m³/h</tspan>
                 </text>
               </g>
             );
@@ -1706,9 +1679,9 @@ const WtpProcessSimulation: React.FC = () => {
                     </g>
                   );
                 })}
-                <InlinePhAnalyzer x={startX} y={analyzerBaseY} w={outletAnalyzerW} h={outletAnalyzerH} value={phOutVal} label="pH (TREATED)" offline={phOutOffline} />
-                <InlineClAnalyzer x={startX + outletAnalyzerW + 10} y={analyzerBaseY} w={outletAnalyzerW} h={outletAnalyzerH} value={clOutVal} offline={clOutOffline} />
-                <InlineTaAnalyzer x={startX + (outletAnalyzerW + 10) * 2} y={analyzerBaseY} w={outletAnalyzerW} h={outletAnalyzerH} value={taOutVal} label="TURB (OUT)" offline={taOutOffline} />
+                <InlinePhAnalyzer x={startX} y={analyzerBaseY} w={outletAnalyzerW} h={outletAnalyzerH} value={phOutVal} label="pH (TREATED)" />
+                <InlineClAnalyzer x={startX + outletAnalyzerW + 10} y={analyzerBaseY} w={outletAnalyzerW} h={outletAnalyzerH} value={clOutVal} />
+                <InlineTaAnalyzer x={startX + (outletAnalyzerW + 10) * 2} y={analyzerBaseY} w={outletAnalyzerW} h={outletAnalyzerH} value={taOutVal} label="TURB (OUT)" />
               </g>
             );
           })()}
@@ -1718,8 +1691,8 @@ const WtpProcessSimulation: React.FC = () => {
         <g>
           {(() => {
             const tx = totalizerX, ty = totalizerY;
-            const digits = totOutOffline ? Array(8).fill('-') : Math.floor(totVal).toString().padStart(8, '0').split('');
-            const dec = totOutOffline ? '--' : (totVal % 1).toFixed(2).substring(2);
+            const digits = Math.floor(totVal).toString().padStart(8, '0').split('');
+            const dec = (totVal % 1).toFixed(2).substring(2);
             const dW = 15, dH = 24, gp = 2;
             const totW = 10 * dW + 9 * gp + 4 + 20;
             return (

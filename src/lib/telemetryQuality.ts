@@ -77,32 +77,6 @@ export const getLiveTagValue = (tag?: TagData | null, fallback = 0, now = Date.n
 };
 
 /**
- * Format a sensor timestamp unambiguously. Always includes the date when the
- * reading is from a previous day so stale cached timestamps never look current.
- */
-export const formatLastSeen = (value?: Date | string | null): string => {
-  if (!value) return 'No data';
-  const date = value instanceof Date ? value : new Date(value);
-  const ms = date.getTime();
-  if (!Number.isFinite(ms) || ms <= 0) return 'No data';
-  const now = new Date();
-  const sameDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-  if (sameDay) {
-    return date.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  }
-  return date.toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-};
-
-/**
  * Industrial SCADA Zero-Cutoff / Deadband Filter:
  * - Floating point underflow (Modbus IEEE 754): numbers with abs < 1e-5 -> 0
  * - Pressure Transmitters (PT): 4-20mA ADC zero-drift / atmospheric residual (< 0.05 Bar) -> 0.0 Bar

@@ -22,7 +22,6 @@ import { TrendingUp, Wifi, WifiOff, CircleSlash, TriangleAlert } from 'lucide-re
 import { AlarmBellButton } from './AlarmBellButton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTagConnection } from '@/hooks/useTagConnection';
-import { formatLastSeen } from '@/lib/telemetryQuality';
 
 /**
  * Master UI toggle to control visibility of status indicators (health badges, connection icons, alert borders, live status dots) on instrument cards.
@@ -54,13 +53,10 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
   }, [tag.value]);
 
   // Single shared connection rule (see useTagConnection).
-  // 'connected' | 'inactive' | 'stale' | 'fault' | 'no-data'
+  // 'connected' | 'inactive' | 'no-data'
   const connection = useTagConnection(tag);
   const isOffline = connection === 'no-data';
   const displayValue = isOffline ? 0 : tag.value;
-  const formattedTimestamp = isOffline
-    ? (tag.lastDataTime ? `Offline · Last: ${formatLastSeen(tag.lastDataTime)}` : 'Offline · No data')
-    : formatLastSeen(tag.lastDataTime ?? tag.timestamp);
 
   const handleAlarmSave = useCallback((settings: AlarmSettings) => {
     updateTagAlarmSettings(section, tag.id, settings);
@@ -179,7 +175,7 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
         return (
           <div className="flex items-baseline gap-2">
             <span className={`text-3xl font-mono font-bold scada-value ${isFlickering ? 'value-flicker' : ''}`}>
-              {isOffline ? '--.--' : displayValue.toFixed(2)}
+              {displayValue.toFixed(2)}
             </span>
             <span className="text-xs text-muted-foreground">{tag.unit}</span>
           </div>
@@ -191,17 +187,6 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
   const isFcv = sensor.instrumentType === 'fcv';
 
   const getHealthBadge = () => {
-    // Always surface offline, fault, and delay warnings so stale cached values are never mistaken for live readings.
-    if (connection === 'fault') {
-      return <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-orange-500/15 text-orange-500 border border-orange-500/30">FAULT</span>;
-    }
-    if (connection === 'stale') {
-      return <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-warning/15 text-warning border border-warning/30">DELAY</span>;
-    }
-    if (connection === 'no-data') {
-      return <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-destructive/15 text-destructive border border-destructive/30">OFFLINE</span>;
-    }
-
     if (!SHOW_CARD_STATUS_INDICATOR) return null;
 
     if (isFcv) {
@@ -215,6 +200,16 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
           {isOpen ? 'OPEN' : 'CLOSED'}
         </span>
       );
+    }
+
+    if (connection === 'fault') {
+      return <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-orange-500/15 text-orange-500 border border-orange-500/30">FAULT</span>;
+    }
+    if (connection === 'stale') {
+      return <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-warning/15 text-warning border border-warning/30">DELAY</span>;
+    }
+    if (connection === 'no-data') {
+      return <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-destructive/15 text-destructive border border-destructive/30 animate-pulse">OFF</span>;
     }
 
     // For communicating pumps: binary ON / OFF driven by PT readings.
@@ -249,10 +244,6 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
   };
 
   const ConnIcon: React.FC<{ className?: string }> = ({ className }) => {
-    if (connection === 'fault') return <TriangleAlert className={`${className} text-orange-500 animate-pulse`} />;
-    if (connection === 'stale') return <CircleSlash className={`${className} text-warning animate-pulse`} />;
-    if (connection === 'no-data') return <WifiOff className={`${className} text-destructive`} />;
-
     if (!SHOW_CARD_STATUS_INDICATOR) return null;
 
     if (isFcv) {
@@ -261,6 +252,9 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
         <div className={`w-2 h-2 rounded-full shrink-0 ${isOpen ? 'bg-success pulse-live' : 'bg-destructive/70'}`} />
       );
     }
+    if (connection === 'fault') return <TriangleAlert className={`${className} text-orange-500 animate-pulse`} />;
+    if (connection === 'stale') return <CircleSlash className={`${className} text-warning animate-pulse`} />;
+    if (connection === 'no-data') return <WifiOff className={`${className} text-destructive animate-pulse`} />;
     if (isPump) {
       const isRunning = displayValue > 0.5;
       return (
@@ -269,7 +263,7 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
     }
     if (connection === 'connected') return <Wifi className={`${className} text-success`} />;
     if (connection === 'inactive') return <CircleSlash className={`${className} text-sky-500`} />;
-    return <WifiOff className={`${className} text-destructive`} />;
+    return <WifiOff className={`${className} text-destructive animate-pulse`} />;
   };
 
   if (isDigital) {
@@ -277,8 +271,8 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
     return (
       <div
         className={`premium-card rounded-xl p-3 sm:p-4 relative overflow-visible opacity-0 animate-fade-in flex flex-col h-full ${
-          connection === 'no-data' ? 'border-destructive/40 opacity-80' : ''
-        } ${connection === 'stale' ? 'border-warning/50' : ''} ${connection === 'fault' ? 'border-orange-500/50' : ''} ${SHOW_CARD_STATUS_INDICATOR && !isPump && connection === 'inactive' ? 'border-sky-500/30' : ''}`}
+          SHOW_CARD_STATUS_INDICATOR && connection === 'no-data' ? 'border-destructive/50' : ''
+        } ${SHOW_CARD_STATUS_INDICATOR && connection === 'stale' ? 'border-warning/50' : ''} ${SHOW_CARD_STATUS_INDICATOR && connection === 'fault' ? 'border-orange-500/50' : ''} ${SHOW_CARD_STATUS_INDICATOR && !isPump && connection === 'inactive' ? 'border-sky-500/30' : ''}`}
         style={{ animationDelay: `${index * 40}ms` }}
       >
         <div className="relative z-10 flex flex-col flex-1">
@@ -289,14 +283,14 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
             </div>
             {getHealthBadge()}
           </div>
-          <div className={`flex-1 flex items-center justify-center ${isOffline ? 'opacity-45 grayscale' : ''}`}>
+          <div className="flex-1 flex items-center justify-center">
             {renderInstrument()}
           </div>
           <div className="flex items-center gap-1 mt-1">
             {SHOW_CARD_STATUS_INDICATOR && (isPump ? isPumpRunning : isFcv ? displayValue > 0.5 : connection === 'connected') && (
               <div className="w-1.5 h-1.5 rounded-full bg-success pulse-live shrink-0" />
             )}
-            <span className={`text-[9px] sm:text-[10px] font-mono truncate ${isOffline ? 'text-destructive/80' : 'text-muted-foreground'}`}>{formattedTimestamp}</span>
+            <span className="text-[9px] sm:text-[10px] text-muted-foreground font-mono truncate">{tag.timestamp.toLocaleTimeString()}</span>
           </div>
         </div>
       </div>
@@ -310,9 +304,9 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
           premium-card rounded-xl p-2 sm:p-3 relative overflow-visible cursor-pointer
           opacity-0 animate-fade-in
           flex flex-col h-full
-          ${connection === 'no-data' ? 'border-destructive/40' : ''}
-          ${connection === 'stale' ? 'border-warning/50' : ''}
-          ${connection === 'fault' ? 'border-orange-500/50' : ''}
+          ${SHOW_CARD_STATUS_INDICATOR && connection === 'no-data' ? 'border-destructive/50' : ''}
+          ${SHOW_CARD_STATUS_INDICATOR && connection === 'stale' ? 'border-warning/50' : ''}
+          ${SHOW_CARD_STATUS_INDICATOR && connection === 'fault' ? 'border-orange-500/50' : ''}
           ${SHOW_CARD_STATUS_INDICATOR && connection === 'inactive' ? 'border-sky-500/30' : ''}
         `}
         style={{ animationDelay: `${index * 40}ms` }}
@@ -344,7 +338,7 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
             </div>
           </div>
 
-          <div className={`flex-1 flex items-center justify-center py-0.5 sm:py-1 overflow-hidden ${isOffline ? 'opacity-45 grayscale' : ''}`}>
+          <div className="flex-1 flex items-center justify-center py-0.5 sm:py-1 overflow-hidden">
             {renderInstrument()}
           </div>
 
@@ -366,7 +360,7 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
 
             <div className="flex items-center gap-1 mt-1">
               {SHOW_CARD_STATUS_INDICATOR && connection === 'connected' && <div className="w-1.5 h-1.5 rounded-full bg-success pulse-live shrink-0" />}
-              <span className={`text-[9px] sm:text-[10px] font-mono truncate ${isOffline ? 'text-destructive/80' : 'text-muted-foreground'}`}>{formattedTimestamp}</span>
+              <span className="text-[9px] sm:text-[10px] text-muted-foreground font-mono truncate">{tag.timestamp.toLocaleTimeString()}</span>
             </div>
           </div>
         </div>

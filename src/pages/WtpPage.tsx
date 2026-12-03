@@ -14,9 +14,9 @@ import AlarmSettingsModal, { AlarmSettings } from '@/components/AlarmSettingsMod
 import { Button } from '@/components/ui/button';
 import WtpProcessSimulation from '@/components/WtpProcessSimulation';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { TrendingUp, Wifi, WifiOff } from 'lucide-react';
+import { TrendingUp, Wifi } from 'lucide-react';
 import { AlarmBellButton } from '@/components/AlarmBellButton';
-import { formatLastSeen, getLiveTagValue, isTagOffline } from '@/lib/telemetryQuality';
+import { getLiveTagValue, isTagOffline } from '@/lib/telemetryQuality';
 import { useNowTick } from '@/hooks/useTagConnection';
 
 /** WTP Combined PT Card */
@@ -52,29 +52,21 @@ const WtpCombinedPtCard: React.FC<{
 
   const tag = findTag(combinedId) || headerTag || {
     id: combinedId, label, unit: 'Bar', value: combinedPtValue,
-    min: 0, max: 10, timestamp: new Date(), status: isOffline ? 'disconnected' : 'connected'
+    min: 0, max: 10, timestamp: new Date(), status: 'ok'
   };
 
   const hasAlarmConfig = tag?.alarmEnabled && (tag?.highSetpoint !== undefined || tag?.lowSetpoint !== undefined);
-  const formattedTime = isOffline
-    ? (tag?.lastDataTime ? `Offline · Last: ${formatLastSeen(tag.lastDataTime)}` : 'Offline · No data')
-    : formatLastSeen(tag?.lastDataTime ?? tag?.timestamp);
 
   return (
     <>
-      <div className={`premium-card rounded-xl p-3 sm:p-4 flex flex-col h-full opacity-0 animate-fade-in relative overflow-visible cursor-pointer ${isOffline ? 'border-destructive/40' : ''}`}
+      <div className="premium-card rounded-xl p-3 sm:p-4 flex flex-col h-full opacity-0 animate-fade-in relative overflow-visible cursor-pointer"
         onClick={() => setShowTrend(true)}>
         <div className="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-transparent via-primary to-transparent rounded-t-xl z-10" />
-        <div className={`absolute -inset-[1px] rounded-xl border pointer-events-none z-10 ${isOffline ? 'border-destructive/30' : 'border-primary/30'}`} />
+        <div className="absolute -inset-[1px] rounded-xl border border-primary/30 pointer-events-none z-10" />
         <div className="flex items-center justify-between mb-1.5 sm:mb-2 shrink-0">
           <div className="flex items-center gap-1 min-w-0">
-            {isOffline
-              ? <WifiOff className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-destructive shrink-0" />
-              : SHOW_CARD_STATUS_INDICATOR && <Wifi className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-success shrink-0" />}
+            {SHOW_CARD_STATUS_INDICATOR && <Wifi className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-success shrink-0" />}
             <span className="text-[10px] sm:text-xs text-muted-foreground font-medium truncate">{label}</span>
-            {isOffline && (
-              <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-destructive/15 text-destructive border border-destructive/30">OFFLINE</span>
-            )}
           </div>
           <div className="flex gap-0 sm:gap-0.5 shrink-0">
             <Tooltip delayDuration={150}>
@@ -94,14 +86,14 @@ const WtpCombinedPtCard: React.FC<{
             />
           </div>
         </div>
-        <div className={`flex-1 flex items-center justify-center py-0.5 sm:py-1 overflow-hidden ${isOffline ? 'opacity-45 grayscale' : ''}`}>
+        <div className="flex-1 flex items-center justify-center py-0.5 sm:py-1 overflow-hidden">
           <CombinedPtGauge value={combinedPtValue} pt1Value={pt1Val} pt2Value={pt2Val}
             pump1Running={pump1Running} pump2Running={pump2Running} min={0} max={10} unit="Bar" size={160} />
         </div>
         <div className="shrink-0 mt-auto">
           <div className="flex items-center gap-1 mt-1">
-            {!isOffline && SHOW_CARD_STATUS_INDICATOR && <div className="w-1.5 h-1.5 rounded-full bg-success pulse-live shrink-0" />}
-            <span className={`text-[9px] sm:text-[10px] font-mono truncate ${isOffline ? 'text-destructive/80' : 'text-muted-foreground'}`}>{formattedTime}</span>
+            {SHOW_CARD_STATUS_INDICATOR && <div className="w-1.5 h-1.5 rounded-full bg-success pulse-live shrink-0" />}
+            <span className="text-[9px] sm:text-[10px] text-muted-foreground font-mono truncate">{new Date().toLocaleTimeString()}</span>
           </div>
         </div>
       </div>

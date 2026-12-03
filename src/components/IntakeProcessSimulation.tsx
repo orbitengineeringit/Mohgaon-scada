@@ -1,7 +1,6 @@
 import React, { useMemo } from 'react';
 import { useScada } from '@/contexts/ScadaContext';
 import SensorStatusStrip from './SensorStatusStrip';
-import OfflineTelemetryBanner from './OfflineTelemetryBanner';
 import { getLiveTagValue, isTagOffline } from '@/lib/telemetryQuality';
 import { useNowTick } from '@/hooks/useTagConnection';
 
@@ -26,10 +25,7 @@ const IntakeProcessSimulation: React.FC = () => {
 
   const pt1Offline = isTagOffline(pt1Tag, now);
   const pt2Offline = isTagOffline(pt2Tag, now);
-  const combinedPtOffline = isTagOffline(combinedPtTag, now) && pt1Offline && pt2Offline;
   const ltOffline = isTagOffline(ltTag, now);
-  const flowOffline = isTagOffline(flowTag, now);
-  const totOffline = isTagOffline(totalizerTag, now);
 
   const pt1Val = getLiveTagValue(pt1Tag, 0, now);
   const pt2Val = getLiveTagValue(pt2Tag, 0, now);
@@ -99,10 +95,9 @@ const IntakeProcessSimulation: React.FC = () => {
   const renderGauge = (
     gcx: number, gcy: number, value: number,
     min: number, max: number, unit: string,
-    label: string, gr: number = gaugeR, isOffline: boolean = false
+    label: string, gr: number = gaugeR
   ) => {
-    const effectiveVal = isOffline ? min : value;
-    const pct = isOffline ? 0 : Math.min(100, Math.max(0, ((effectiveVal - min) / (max - min)) * 100));
+    const pct = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
     const nAngle = -135 + (pct / 100) * 270;
     const nLen = gr - 16;
     const uid = label.replace(/\s/g, '');
@@ -213,10 +208,10 @@ const IntakeProcessSimulation: React.FC = () => {
 
         {/* Value box BELOW gauge */}
         <rect x={gcx - 36} y={gcy + gr + 12} width={72} height={28} rx={5}
-          fill="hsl(var(--card))" stroke={isOffline ? 'hsl(var(--destructive) / 0.4)' : 'hsl(var(--border))'} strokeWidth="1" />
-        <text x={gcx} y={gcy + gr + 31} textAnchor="middle" fill={isOffline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'}
+          fill="hsl(var(--card))" stroke="hsl(var(--border))" strokeWidth="1" />
+        <text x={gcx} y={gcy + gr + 31} textAnchor="middle" fill="hsl(var(--foreground))"
           style={{ fontSize: '14px', fontWeight: 800, fontFamily: "ui-monospace, monospace" }}>
-          {isOffline ? '--.-' : value.toFixed(1)} <tspan fontSize="9" fill="hsl(var(--muted-foreground))" fontWeight="600">{unit}</tspan>
+          {value.toFixed(1)} <tspan fontSize="9" fill="hsl(var(--muted-foreground))" fontWeight="600">{unit}</tspan>
         </text>
       </g>
     );
@@ -345,7 +340,6 @@ const IntakeProcessSimulation: React.FC = () => {
 
   return (
     <div className="w-full premium-card rounded-xl p-3 md:p-5 animate-fade-in overflow-x-auto" style={{ WebkitOverflowScrolling: 'touch' }}>
-      <OfflineTelemetryBanner tags={intakeTags} stationName="Intake Well" />
       <SensorStatusStrip
         tags={intakeTags}
         sensorIds={['INT-PT1', 'INT-PT2', 'INT-LT', 'INT-Flow', 'INT-Totalizer', 'INT-Pump1', 'INT-Pump2']}
@@ -525,13 +519,13 @@ const IntakeProcessSimulation: React.FC = () => {
           <circle cx={riser2X} cy={gaugeY + gaugeR + 38} r="5" fill={pDark} />
         </g>
 
-        {renderGauge(gauge1X, gaugeY, pt1Val, 0, 10, 'Bar', 'PT 01', gaugeR, pt1Offline)}
-        {renderGauge(gauge2X, gaugeY, pt2Val, 0, 10, 'Bar', 'PT 02', gaugeR, pt2Offline)}
+        {renderGauge(gauge1X, gaugeY, pt1Val, 0, 10, 'Bar', 'PT 01', gaugeR)}
+        {renderGauge(gauge2X, gaugeY, pt2Val, 0, 10, 'Bar', 'PT 02', gaugeR)}
 
         <g>
           <line x1={sCx + 80} y1={headerY} x2={sCx + 80} y2={140 + pt03R + 38} stroke={pDark} strokeWidth="5" />
           <circle cx={sCx + 80} cy={headerY} r="5" fill={pDark} stroke={pVDark} strokeWidth="1" />
-          {renderGauge(sCx + 80, 140, combinedPt, 0, 10, 'Bar', 'PT 03', pt03R, combinedPtOffline)}
+          {renderGauge(sCx + 80, 140, combinedPt, 0, 10, 'Bar', 'PT 03', pt03R)}
         </g>
 
         {/* EFM 01 - FLAWLESS ATTACHMENT */}
@@ -553,7 +547,7 @@ const IntakeProcessSimulation: React.FC = () => {
 
               <rect x={efmSensorX - 26} y={hTop + 18} width={52} height={24} rx={2} fill="hsl(var(--secondary))" stroke="hsl(var(--border))" strokeWidth="0.8" />
               <rect x={efmSensorX - 24} y={hTop + 20} width={48} height={20} rx={1} fill="hsl(142 71% 45% / 0.08)" />
-              <text x={efmSensorX} y={hTop + 34} textAnchor="middle" fill={flowOffline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'} style={{ fontSize: '13px', fontFamily: "ui-monospace, monospace", fontWeight: 800 }}>{flowOffline ? '--.--' : flowVal.toFixed(2)}</text>
+              <text x={efmSensorX} y={hTop + 34} textAnchor="middle" fill="hsl(var(--foreground))" style={{ fontSize: '13px', fontFamily: "ui-monospace, monospace", fontWeight: 800 }}>{flowVal.toFixed(2)}</text>
 
               {/* Neck seamlessly touches the pipe and is dark metallic color */}
               <rect x={efmSensorX - nW / 2} y={hTop + 12 + hH} width={nW} height={headerY - (hTop + 12 + hH)} fill="#64748b" stroke="#475569" strokeWidth="1" />
@@ -563,11 +557,11 @@ const IntakeProcessSimulation: React.FC = () => {
               <g>
                 <rect x={efmCardX - 70} y={headerY + headerH + 24} width={140} height={46} rx={6} fill="hsl(var(--card))" stroke="hsl(var(--border))" strokeWidth="1" />
                 <text x={efmCardX} y={headerY + headerH + 40} textAnchor="middle" fontSize="12" fontWeight="700" fill="hsl(var(--muted-foreground))">Flow Rate</text>
-                <text x={efmCardX} y={headerY + headerH + 58} textAnchor="middle" fontSize="18" fontWeight="800" fill={flowOffline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'} fontFamily="ui-monospace, monospace">
-                  {flowOffline ? '--.-' : flowVal.toFixed(1)}<tspan fontSize="11" fontWeight="500"> m³/h</tspan>
+                <text x={efmCardX} y={headerY + headerH + 58} textAnchor="middle" fontSize="18" fontWeight="800" fill="hsl(var(--foreground))" fontFamily="ui-monospace, monospace">
+                  {flowVal.toFixed(1)}<tspan fontSize="11" fontWeight="500"> m³/h</tspan>
                 </text>
                 <rect x={efmCardX - 60} y={headerY + headerH + 72} width={120} height={6} rx={3} fill="hsl(var(--secondary))" />
-                <rect x={efmCardX - 60} y={headerY + headerH + 72} width={flowOffline ? 0 : 120 * Math.min(1, flowVal / 200)} height={6} rx={3} fill="hsl(var(--primary))" className="transition-all duration-500 ease-out" />
+                <rect x={efmCardX - 60} y={headerY + headerH + 72} width={120 * Math.min(1, flowVal / 200)} height={6} rx={3} fill="hsl(var(--primary))" className="transition-all duration-500 ease-out" />
               </g>
             </g>
           );
@@ -576,10 +570,8 @@ const IntakeProcessSimulation: React.FC = () => {
         {/* TOTALIZER */}
         {(() => {
           const tx = 1240, ty = headerY + headerH + 24;
-          const digits = totOffline
-            ? Array(8).fill('-')
-            : Math.floor(totalizerVal).toString().padStart(8, '0').split('');
-          const dec = totOffline ? '--' : (totalizerVal % 1).toFixed(2).substring(2);
+          const digits = Math.floor(totalizerVal).toString().padStart(8, '0').split('');
+          const dec = (totalizerVal % 1).toFixed(2).substring(2);
           const dW = 16, dH = 26, gp = 2.5;
           const totW = 10 * dW + 9 * gp + 4 + 22;
 
@@ -660,8 +652,8 @@ const IntakeProcessSimulation: React.FC = () => {
                 );
               })}
               {fillH > 0 && <polygon points={`${lx - 4},${lt + lh - fillH} ${lx - 12},${lt + lh - fillH - 5} ${lx - 12},${lt + lh - fillH + 5}`} fill="hsl(var(--primary))" />}
-              <text x={center} y={lt + lh + 24} textAnchor="middle" fontSize="18" fontWeight="800" fill={ltOffline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'} fontFamily="ui-monospace, monospace">{ltOffline ? '--.-' : ltVal.toFixed(1)}</text>
-              <text x={center} y={lt + lh + 40} textAnchor="middle" fontSize="12" fontWeight="700" fill="hsl(var(--muted-foreground))">{ltOffline ? 'OFFLINE' : (ltTag?.unit ?? '%')}</text>
+              <text x={center} y={lt + lh + 24} textAnchor="middle" fontSize="18" fontWeight="800" fill="hsl(var(--foreground))" fontFamily="ui-monospace, monospace">{ltVal.toFixed(1)}</text>
+              <text x={center} y={lt + lh + 40} textAnchor="middle" fontSize="12" fontWeight="700" fill="hsl(var(--muted-foreground))">{ltTag?.unit ?? '%'}</text>
               <text x={center} y={lt + lh + 58} textAnchor="middle" fontSize="13" fontWeight="800" fill="hsl(var(--muted-foreground))">Sump Level</text>
             </g>
           );

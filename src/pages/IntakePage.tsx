@@ -18,13 +18,16 @@ import SensorTrendModal from '@/components/SensorTrendModal';
 import AlarmSettingsModal, { AlarmSettings } from '@/components/AlarmSettingsModal';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { formatLastSeen, getLiveTagValue, isTagOffline } from '@/lib/telemetryQuality';
+import { useNowTick } from '@/hooks/useTagConnection';
 
 /** Sub-component so Combined PT card can have its own state for Trend & Alarm Modals */
 const CombinedPtCard: React.FC<{
   combinedPtValue: number; pt1Val: number; pt2Val: number;
   pump1Running: boolean; pump2Running: boolean;
   tag: any; section: 'intake' | 'wtp';
-}> = ({ combinedPtValue, pt1Val, pt2Val, pump1Running, pump2Running, tag, section }) => {
+  isOffline: boolean;
+}> = ({ combinedPtValue, pt1Val, pt2Val, pump1Running, pump2Running, tag, section, isOffline }) => {
   const { updateTagAlarmSettings } = useScada();
   const [showTrend, setShowTrend] = useState(false);
   const [showAlarm, setShowAlarm] = useState(false);
@@ -34,19 +37,30 @@ const CombinedPtCard: React.FC<{
   };
 
   const hasAlarmConfig = tag?.alarmEnabled && (tag?.highSetpoint !== undefined || tag?.lowSetpoint !== undefined);
+  const displayCombined = isOffline ? 0 : combinedPtValue;
+  const displayPt1 = isOffline ? 0 : pt1Val;
+  const displayPt2 = isOffline ? 0 : pt2Val;
+  const formattedTime = isOffline
+    ? (tag?.lastDataTime ? `Offline · Last: ${formatLastSeen(tag.lastDataTime)}` : 'Offline · No data')
+    : formatLastSeen(tag?.lastDataTime ?? tag?.timestamp);
 
   return (
     <>
       <div
-        className="premium-card rounded-xl p-3 sm:p-4 flex flex-col h-full opacity-0 animate-fade-in relative overflow-visible cursor-pointer"
+        className={`premium-card rounded-xl p-3 sm:p-4 flex flex-col h-full opacity-0 animate-fade-in relative overflow-visible cursor-pointer ${isOffline ? 'border-destructive/40' : ''}`}
         onClick={() => setShowTrend(true)}
       >
         <div className="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-transparent via-primary to-transparent rounded-t-xl z-10" />
-        <div className="absolute -inset-[1px] rounded-xl border border-primary/30 pointer-events-none z-10" />
+        <div className={`absolute -inset-[1px] rounded-xl border pointer-events-none z-10 ${isOffline ? 'border-destructive/30' : 'border-primary/30'}`} />
         <div className="flex items-center justify-between mb-1.5 sm:mb-2 shrink-0">
           <div className="flex items-center gap-1 min-w-0">
-            {SHOW_CARD_STATUS_INDICATOR && <Wifi className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-success shrink-0" />}
+            {isOffline
+              ? <WifiOff className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-destructive shrink-0" />
+              : SHOW_CARD_STATUS_INDICATOR && <Wifi className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-success shrink-0" />}
             <span className="text-[10px] sm:text-xs text-muted-foreground font-medium truncate">Combined Pressure (P1+P2)</span>
+            {isOffline && (
+              <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-destructive/15 text-destructive border border-destructive/30">OFFLINE</span>
+            )}
           </div>
           <div className="flex gap-0 sm:gap-0.5 shrink-0">
             <Tooltip delayDuration={150}>
@@ -66,27 +80,27 @@ const CombinedPtCard: React.FC<{
             />
           </div>
         </div>
-        <div className="flex-1 flex items-center justify-center py-0.5 sm:py-1 overflow-hidden">
-          <CombinedPtGauge value={combinedPtValue} pt1Value={pt1Val} pt2Value={pt2Val} pump1Running={pump1Running} pump2Running={pump2Running} min={0} max={10} unit="Bar" size={160} />
+        <div className={`flex-1 flex items-center justify-center py-0.5 sm:py-1 overflow-hidden ${isOffline ? 'opacity-45 grayscale' : ''}`}>
+          <CombinedPtGauge value={displayCombined} pt1Value={displayPt1} pt2Value={displayPt2} pump1Running={!isOffline && pump1Running} pump2Running={!isOffline && pump2Running} min={0} max={10} unit="Bar" size={160} />
         </div>
         <div className="shrink-0 mt-auto">
           {(tag?.highSetpoint !== undefined || tag?.lowSetpoint !== undefined) && (
             <div className="flex gap-0.5 sm:gap-1 text-xs mt-1">
               {tag?.highSetpoint !== undefined && (
-                <span className={`px-1 sm:px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-mono ${combinedPtValue > tag.highSetpoint ? 'bg-destructive/20 text-destructive' : 'bg-secondary text-muted-foreground'}`}>
+                <span className={`px-1 sm:px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-mono ${!isOffline && displayCombined > tag.highSetpoint ? 'bg-destructive/20 text-destructive' : 'bg-secondary text-muted-foreground'}`}>
                   H:{tag.highSetpoint}
                 </span>
               )}
               {tag?.lowSetpoint !== undefined && (
-                <span className={`px-1 sm:px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-mono ${combinedPtValue < tag.lowSetpoint ? 'bg-warning/20 text-warning' : 'bg-secondary text-muted-foreground'}`}>
+                <span className={`px-1 sm:px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-mono ${!isOffline && displayCombined < tag.lowSetpoint ? 'bg-warning/20 text-warning' : 'bg-secondary text-muted-foreground'}`}>
                   L:{tag.lowSetpoint}
                 </span>
               )}
             </div>
           )}
           <div className="flex items-center gap-1 mt-1">
-            {SHOW_CARD_STATUS_INDICATOR && <div className="w-1.5 h-1.5 rounded-full bg-success pulse-live shrink-0" />}
-            <span className="text-[9px] sm:text-[10px] text-muted-foreground font-mono truncate">{new Date().toLocaleTimeString()}</span>
+            {!isOffline && SHOW_CARD_STATUS_INDICATOR && <div className="w-1.5 h-1.5 rounded-full bg-success pulse-live shrink-0" />}
+            <span className={`text-[9px] sm:text-[10px] font-mono truncate ${isOffline ? 'text-destructive/80' : 'text-muted-foreground'}`}>{formattedTime}</span>
           </div>
         </div>
       </div>
@@ -94,7 +108,7 @@ const CombinedPtCard: React.FC<{
         <SensorTrendModal
           open={showTrend} onOpenChange={setShowTrend}
           tagId="INT-CombinedPT" label="Combined Pressure (P1+P2)" unit="Bar" section={section}
-          currentValue={combinedPtValue}
+          currentValue={displayCombined}
         />
       )}
       {showAlarm && tag && (
@@ -111,6 +125,7 @@ const IntakePage: React.FC = () => {
   const { intakeTags } = useScada();
   const navigate = useNavigate();
   const [viewMode, setViewMode] = useState<'cards' | 'process'>('process');
+  const now = useNowTick(10_000);
 
   const findTag = (sensorId: string) => intakeTags.find(t => t.id === sensorId);
 
@@ -125,22 +140,25 @@ const IntakePage: React.FC = () => {
   const pt1Tag = findTag('INT-PT1');
   const pt2Tag = findTag('INT-PT2');
   const combinedPtTag = findTag('INT-CombinedPT');
-  const pt1Val = pt1Tag?.value ?? 0;
-  const pt2Val = pt2Tag?.value ?? 0;
-  const combinedPtVal = combinedPtTag?.value ?? 0;
+  const pt1Offline = isTagOffline(pt1Tag, now);
+  const pt2Offline = isTagOffline(pt2Tag, now);
+  const combinedPtOffline = isTagOffline(combinedPtTag, now) && pt1Offline && pt2Offline;
+  const pt1Val = getLiveTagValue(pt1Tag, 0, now);
+  const pt2Val = getLiveTagValue(pt2Tag, 0, now);
+  const combinedPtVal = getLiveTagValue(combinedPtTag, 0, now);
 
-  const pump1Running = (pt1Tag?.status === 'connected' && pt1Val > 1.5) || (pump1Tag?.status === 'connected' && pump1Tag?.value === 1);
-  const pump2Running = (pt2Tag?.status === 'connected' && pt2Val > 1.5) || (pump2Tag?.status === 'connected' && pump2Tag?.value === 1);
+  const pump1Running = (!pt1Offline && pt1Tag?.status === 'connected' && pt1Val > 1.5) || (!isTagOffline(pump1Tag, now) && pump1Tag?.status === 'connected' && pump1Tag?.value === 1);
+  const pump2Running = (!pt2Offline && pt2Tag?.status === 'connected' && pt2Val > 1.5) || (!isTagOffline(pump2Tag, now) && pump2Tag?.status === 'connected' && pump2Tag?.value === 1);
 
   const combinedPtValue = useMemo(() => {
-    if (combinedPtTag && combinedPtTag.status === 'connected' && combinedPtVal > 0) {
+    if (combinedPtTag && !isTagOffline(combinedPtTag, now) && combinedPtTag.status === 'connected' && combinedPtVal > 0) {
       return combinedPtVal;
     }
     if (pump1Running && pump2Running) return (pt1Val + pt2Val) / 2;
     if (pump1Running) return pt1Val;
     if (pump2Running) return pt2Val;
     return combinedPtVal;
-  }, [combinedPtTag, combinedPtVal, pump1Running, pump2Running, pt1Val, pt2Val]);
+  }, [combinedPtTag, combinedPtVal, pump1Running, pump2Running, pt1Val, pt2Val, now]);
 
   const sensorMap = useMemo(() => {
     const map: Record<string, typeof INTAKE_SENSORS[0]> = {};
@@ -219,8 +237,9 @@ const IntakePage: React.FC = () => {
                     <CombinedPtCard
                       combinedPtValue={combinedPtValue} pt1Val={pt1Val} pt2Val={pt2Val}
                       pump1Running={pump1Running} pump2Running={pump2Running}
-                      tag={{ id: 'INT-CombinedPT', label: 'Combined Pressure (P1+P2)', unit: 'Bar', value: combinedPtValue, min: 0, max: 10, timestamp: new Date(), status: 'ok' }}
+                      tag={combinedPtTag || { id: 'INT-CombinedPT', label: 'Combined Pressure (P1+P2)', unit: 'Bar', value: combinedPtValue, min: 0, max: 10, timestamp: new Date(), status: 'disconnected' }}
                       section="intake"
+                      isOffline={combinedPtOffline}
                     />
                   </SortableItem>
                 );
@@ -238,7 +257,7 @@ const IntakePage: React.FC = () => {
         </div>
       ),
     },
-  ], [ptIds, midIds, pumpIds, combinedPtValue, pt1Val, pt2Val, pump1Running, pump2Running, intakeTags, totalizerSensor, sensorMap]);
+  ], [ptIds, midIds, pumpIds, combinedPtValue, pt1Val, pt2Val, pump1Running, pump2Running, intakeTags, totalizerSensor, sensorMap, combinedPtTag, combinedPtOffline]);
 
   return (
     <div className="min-h-screen flex flex-col bg-background grid-pattern">

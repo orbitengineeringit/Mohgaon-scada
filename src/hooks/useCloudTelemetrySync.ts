@@ -20,9 +20,13 @@ export function applyCloudReading(tag: TagData, row: TelemetryRow, now = Date.no
   const fresh = now - at <= TELEMETRY_OFFLINE_MS;
   const fault = row.quality !== 'good' || value === null;
   return {
-    ...tag, value: value ?? tag.value, status: !fresh ? 'disconnected' : fault ? 'fault' : 'connected',
-    source: 'mqtt', isActive: fresh && !fault,
-    lastDataTime: new Date(at), timestamp: new Date(at),
+    ...tag,
+    value: !fresh ? 0 : (value ?? tag.value),
+    status: !fresh ? 'disconnected' : fault ? 'fault' : 'connected',
+    source: 'mqtt',
+    isActive: fresh && !fault,
+    lastDataTime: new Date(at),
+    timestamp: new Date(at),
   };
 }
 

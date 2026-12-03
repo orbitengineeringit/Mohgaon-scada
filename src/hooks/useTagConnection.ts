@@ -33,6 +33,15 @@ export const getTagConnection = (tag?: TagData | null): ConnectionState => {
   return isZeroValue(tag.value, tag.instrumentType) ? 'inactive' : 'connected';
 };
 
+export const useNowTick = (intervalMs = 10_000): number => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+};
+
 export const useTagConnection = (tag?: TagData | null): ConnectionState => {
   const [, tick] = useState(0);
 

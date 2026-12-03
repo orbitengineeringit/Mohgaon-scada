@@ -12,6 +12,8 @@ import { Button } from '@/components/ui/button';
 import OhtIcon from '@/components/icons/OhtIcon';
 import OhtProcessSimulation from '@/components/OhtProcessSimulation';
 import { useOhtFcvInterlock } from '@/hooks/useOhtFcvInterlock';
+import { formatLastSeen, getLiveTagValue, isTagOffline } from '@/lib/telemetryQuality';
+import { useNowTick } from '@/hooks/useTagConnection';
 
 interface OhtConfig {
   title: string;
@@ -49,17 +51,28 @@ const OhtTankIcon: React.FC<{ colorHsl: string; label: string }> = ({ colorHsl, 
 );
 
 const OhtSubsection: React.FC<{ config: OhtConfig; tags: any[]; viewMode: 'cards' | 'process' }> = ({ config, tags, viewMode }) => {
+  const now = useNowTick(10_000);
   // Derive prefix (e.g. 'OHT1', 'OHT2', 'OHT3', 'OHT4')
   const prefix = config.groupKey.replace('-', '').toUpperCase();
   const ptTag = tags.find((t: any) => t.id === `${prefix}-PT`);
   const flowTag = tags.find((t: any) => t.id === `${prefix}-Flow-IN`);
   const ltTag = tags.find((t: any) => t.id === `${prefix}-LT`);
-
-  const ptVal = ptTag?.value || 0;
-  const flowVal = flowTag?.value || 0;
-  const ltVal = ltTag?.value || 0;
   const totTag = tags.find((t: any) => t.id === `${prefix}-Totalizer`);
-  const totVal = totTag?.value || 0;
+
+  const ptVal = getLiveTagValue(ptTag, 0, now);
+  const flowVal = getLiveTagValue(flowTag, 0, now);
+  const ltVal = getLiveTagValue(ltTag, 0, now);
+  const totVal = getLiveTagValue(totTag, 0, now);
+
+  const unitTags = config.sensors
+    .filter(s => !s.notInstalled)
+    .map(s => tags.find((t: any) => t.id === s.id))
+    .filter(Boolean);
+  const unitLive = unitTags.some(t => !isTagOffline(t, now));
+  const latestSeenMs = unitTags.reduce((max, t) => {
+    const ms = t?.lastDataTime ? new Date(t.lastDataTime).getTime() : 0;
+    return Number.isFinite(ms) && ms > max ? ms : max;
+  }, 0);
 
   // SCADA Triple-Interlock FCV Verification:
   // Requires Flow (> 0.2 m³/h) + Pressure (>= 1.5 Bar) + Physical Water Accumulation (Level rising OR Totalizer increasing)
@@ -119,9 +132,14 @@ const OhtSubsection: React.FC<{ config: OhtConfig; tags: any[]; viewMode: 'cards
           <OhtTankIcon colorHsl={config.colorHsl} label={config.label} />
         </div>
         <div>
-          <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
-            <div className={`w-3 h-3 rounded-full ${config.color} pulse-live`} />
+          <h3 className="text-lg font-bold text-foreground flex items-center gap-2 flex-wrap">
+            <div className={`w-3 h-3 rounded-full ${unitLive ? `${config.color} pulse-live` : 'bg-destructive'}`} />
             {config.title}
+            {!unitLive && (
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-destructive/15 text-destructive border border-destructive/30">
+                OFFLINE · {latestSeenMs > 0 ? `Last: ${formatLastSeen(new Date(latestSeenMs))}` : 'No data'}
+              </span>
+            )}
           </h3>
           <p className="text-xs text-muted-foreground">{config.capacity}</p>
         </div>

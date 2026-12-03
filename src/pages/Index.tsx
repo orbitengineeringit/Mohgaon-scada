@@ -37,6 +37,7 @@ const Index = () => {
 
   const totalSensors = installedTags(intakeTags).length + installedTags(ohtTags).length + installedTags(wtpTags).length;
   const totalActive = getDataActiveCount(intakeTags) + getDataActiveCount(ohtTags) + getDataActiveCount(wtpTags);
+  const hasLiveTelemetry = totalActive > 0;
 
   const cards = [
     {
@@ -319,9 +320,13 @@ const Index = () => {
                 <h1 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 dark:from-cyan-400 dark:via-blue-400 dark:to-indigo-400 bg-clip-text text-transparent select-none">
                   SCADA
                 </h1>
-                <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 dark:bg-emerald-500/20 border border-emerald-500/20 text-emerald-500 text-[10px] font-extrabold uppercase tracking-wider animate-pulse">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  Live System
+                <span className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold uppercase tracking-wider ${
+                  hasLiveTelemetry
+                    ? 'bg-emerald-500/10 dark:bg-emerald-500/20 border-emerald-500/20 text-emerald-500 animate-pulse'
+                    : 'bg-destructive/10 border-destructive/30 text-destructive'
+                }`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${hasLiveTelemetry ? 'bg-emerald-500' : 'bg-destructive'}`} />
+                  {hasLiveTelemetry ? 'Live System' : 'RTUs Offline'}
                 </span>
               </div>
               <p className="text-xs text-muted-foreground/80 font-medium">
@@ -372,15 +377,21 @@ const Index = () => {
                 <div className="flex items-center justify-between">
                   <span className="text-[9px] font-extrabold text-muted-foreground uppercase tracking-wider">{SHOW_DASHBOARD_SENSOR_STATS ? 'Sensors' : 'System'}</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    <span className="text-[9px] font-extrabold text-emerald-500">{SHOW_DASHBOARD_SENSOR_STATS ? 'ACTIVE' : 'ONLINE'}</span>
+                    <span className={`w-2 h-2 rounded-full ${hasLiveTelemetry ? 'bg-emerald-500 animate-pulse' : 'bg-destructive'}`} />
+                    <span className={`text-[9px] font-extrabold ${hasLiveTelemetry ? 'text-emerald-500' : 'text-destructive'}`}>
+                      {hasLiveTelemetry ? (SHOW_DASHBOARD_SENSOR_STATS ? 'ACTIVE' : 'ONLINE') : 'OFFLINE'}
+                    </span>
                   </div>
                 </div>
                 <div className="mt-2">
                   <p className="text-xs sm:text-sm font-bold text-foreground leading-snug">
-                    {SHOW_DASHBOARD_SENSOR_STATS ? `${totalActive} / ${totalSensors} Tags Online` : 'Fully Operational'}
+                    {SHOW_DASHBOARD_SENSOR_STATS
+                      ? `${totalActive} / ${totalSensors} Tags Online`
+                      : hasLiveTelemetry ? 'Fully Operational' : `${totalActive} / ${totalSensors} Tags Live`}
                   </p>
-                  <p className="text-[10px] font-semibold text-muted-foreground/80 mt-0.5">Real-time Datastreams</p>
+                  <p className="text-[10px] font-semibold text-muted-foreground/80 mt-0.5">
+                    {hasLiveTelemetry ? 'Real-time Datastreams' : 'No live RTU telemetry'}
+                  </p>
                 </div>
               </div>
             </div>
@@ -440,9 +451,9 @@ const Index = () => {
                     ) : (
                       <div className="flex items-center justify-between bg-slate-50 dark:bg-black/20 p-3.5 rounded-xl border border-slate-200/80 dark:border-white/5 mt-auto">
                         <div className="flex items-center gap-2">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500 pulse-live shrink-0" />
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${activeCount > 0 ? 'bg-emerald-500 pulse-live' : 'bg-destructive'}`} />
                           <span className="text-xs sm:text-sm font-semibold text-foreground">
-                            View Station Monitoring
+                            {activeCount > 0 ? 'View Station Monitoring' : 'Offline · View Station'}
                           </span>
                         </div>
                         <div className={`w-10 h-10 rounded-xl flex items-center justify-center bg-${card.color}/10 dark:bg-${card.color}/20 group-hover:bg-${card.color} group-hover:text-primary-foreground transition-all duration-300 group-hover:shadow-lg ${card.shadowColor}`}>

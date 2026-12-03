@@ -179,24 +179,24 @@ const SystemHealthCard: React.FC<SystemHealthCardProps> = memo(({ section }) => 
             </div>
             <div className="space-y-2">
               {sensorRows.map((row, i) => {
-                const pct = Math.min(((row.value - 0) / row.max) * 100, 100);
+                const pct = row.online ? Math.min(((row.value - 0) / row.max) * 100, 100) : 0;
                 return (
                   <div key={i} className="flex items-center gap-2">
                     <div className="flex items-center gap-1 w-[70px] shrink-0">
-                      <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${row.online ? 'bg-success' : 'bg-muted-foreground/30'}`} />
+                      <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${row.online ? 'bg-success' : 'bg-destructive/60'}`} />
                       <span className="text-[9px] font-bold text-muted-foreground truncate">{row.label}</span>
                     </div>
                     <div className="flex-1 h-2 bg-muted/30 rounded-full overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all duration-500"
                         style={{
-                          width: `${Math.max(pct, 1)}%`,
+                          width: row.online ? `${Math.max(pct, 1)}%` : '0%',
                           backgroundColor: row.online ? row.color : 'hsl(var(--muted-foreground) / 0.2)',
                         }}
                       />
                     </div>
                     <span className="text-[9px] font-mono font-bold text-foreground tabular-nums w-[50px] text-right shrink-0">
-                      {row.value.toFixed(1)} <span className="text-muted-foreground text-[8px]">{row.unit}</span>
+                      {row.online ? row.value.toFixed(1) : '--'} <span className="text-muted-foreground text-[8px]">{row.unit}</span>
                     </span>
                   </div>
                 );

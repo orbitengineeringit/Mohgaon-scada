@@ -14,8 +14,10 @@ import AlarmSettingsModal, { AlarmSettings } from '@/components/AlarmSettingsMod
 import { Button } from '@/components/ui/button';
 import WtpProcessSimulation from '@/components/WtpProcessSimulation';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { TrendingUp, Wifi } from 'lucide-react';
+import { TrendingUp, Wifi, WifiOff } from 'lucide-react';
 import { AlarmBellButton } from '@/components/AlarmBellButton';
+import { formatLastSeen, getLiveTagValue, isTagOffline } from '@/lib/telemetryQuality';
+import { useNowTick } from '@/hooks/useTagConnection';
 
 /** WTP Combined PT Card */
 const WtpCombinedPtCard: React.FC<{
@@ -25,38 +27,54 @@ const WtpCombinedPtCard: React.FC<{
   const { updateTagAlarmSettings } = useScada();
   const [showTrend, setShowTrend] = useState(false);
   const [showAlarm, setShowAlarm] = useState(false);
+  const now = useNowTick(10_000);
 
   const findTag = (id: string) => tags.find((t: any) => t.id === id);
-  const pt1Val = findTag(pt1Id)?.value ?? 0;
-  const pt2Val = findTag(pt2Id)?.value ?? 0;
+  const pt1Tag = findTag(pt1Id);
+  const pt2Tag = findTag(pt2Id);
+  const headerTag = findTag('WTP-HeaderPT');
+  const pt1Offline = isTagOffline(pt1Tag, now);
+  const pt2Offline = isTagOffline(pt2Tag, now);
+  const isOffline = isTagOffline(headerTag, now) && pt1Offline && pt2Offline;
+  const pt1Val = getLiveTagValue(pt1Tag, 0, now);
+  const pt2Val = getLiveTagValue(pt2Tag, 0, now);
   // HT Pump ON threshold: PT > 1.5 Bar = pump running
-  const pump1Running = pt1Val > 1.5;
-  const pump2Running = pt2Val > 1.5;
+  const pump1Running = !pt1Offline && pt1Val > 1.5;
+  const pump2Running = !pt2Offline && pt2Val > 1.5;
 
   const combinedPtValue = useMemo(() => {
+    if (isOffline) return 0;
     if (pump1Running && pump2Running) return (pt1Val + pt2Val) / 2;
     if (pump1Running) return pt1Val;
     if (pump2Running) return pt2Val;
     return (pt1Val + pt2Val) / 2;
-  }, [pump1Running, pump2Running, pt1Val, pt2Val]);
+  }, [isOffline, pump1Running, pump2Running, pt1Val, pt2Val]);
 
-  const tag = findTag(combinedId) || {
+  const tag = findTag(combinedId) || headerTag || {
     id: combinedId, label, unit: 'Bar', value: combinedPtValue,
-    min: 0, max: 10, timestamp: new Date(), status: 'ok'
+    min: 0, max: 10, timestamp: new Date(), status: isOffline ? 'disconnected' : 'connected'
   };
 
   const hasAlarmConfig = tag?.alarmEnabled && (tag?.highSetpoint !== undefined || tag?.lowSetpoint !== undefined);
+  const formattedTime = isOffline
+    ? (tag?.lastDataTime ? `Offline · Last: ${formatLastSeen(tag.lastDataTime)}` : 'Offline · No data')
+    : formatLastSeen(tag?.lastDataTime ?? tag?.timestamp);
 
   return (
     <>
-      <div className="premium-card rounded-xl p-3 sm:p-4 flex flex-col h-full opacity-0 animate-fade-in relative overflow-visible cursor-pointer"
+      <div className={`premium-card rounded-xl p-3 sm:p-4 flex flex-col h-full opacity-0 animate-fade-in relative overflow-visible cursor-pointer ${isOffline ? 'border-destructive/40' : ''}`}
         onClick={() => setShowTrend(true)}>
         <div className="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-transparent via-primary to-transparent rounded-t-xl z-10" />
-        <div className="absolute -inset-[1px] rounded-xl border border-primary/30 pointer-events-none z-10" />
+        <div className={`absolute -inset-[1px] rounded-xl border pointer-events-none z-10 ${isOffline ? 'border-destructive/30' : 'border-primary/30'}`} />
         <div className="flex items-center justify-between mb-1.5 sm:mb-2 shrink-0">
           <div className="flex items-center gap-1 min-w-0">
-            {SHOW_CARD_STATUS_INDICATOR && <Wifi className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-success shrink-0" />}
+            {isOffline
+              ? <WifiOff className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-destructive shrink-0" />
+              : SHOW_CARD_STATUS_INDICATOR && <Wifi className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-success shrink-0" />}
             <span className="text-[10px] sm:text-xs text-muted-foreground font-medium truncate">{label}</span>
+            {isOffline && (
+              <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-destructive/15 text-destructive border border-destructive/30">OFFLINE</span>
+            )}
           </div>
           <div className="flex gap-0 sm:gap-0.5 shrink-0">
             <Tooltip delayDuration={150}>
@@ -76,14 +94,14 @@ const WtpCombinedPtCard: React.FC<{
             />
           </div>
         </div>
-        <div className="flex-1 flex items-center justify-center py-0.5 sm:py-1 overflow-hidden">
+        <div className={`flex-1 flex items-center justify-center py-0.5 sm:py-1 overflow-hidden ${isOffline ? 'opacity-45 grayscale' : ''}`}>
           <CombinedPtGauge value={combinedPtValue} pt1Value={pt1Val} pt2Value={pt2Val}
             pump1Running={pump1Running} pump2Running={pump2Running} min={0} max={10} unit="Bar" size={160} />
         </div>
         <div className="shrink-0 mt-auto">
           <div className="flex items-center gap-1 mt-1">
-            {SHOW_CARD_STATUS_INDICATOR && <div className="w-1.5 h-1.5 rounded-full bg-success pulse-live shrink-0" />}
-            <span className="text-[9px] sm:text-[10px] text-muted-foreground font-mono truncate">{new Date().toLocaleTimeString()}</span>
+            {!isOffline && SHOW_CARD_STATUS_INDICATOR && <div className="w-1.5 h-1.5 rounded-full bg-success pulse-live shrink-0" />}
+            <span className={`text-[9px] sm:text-[10px] font-mono truncate ${isOffline ? 'text-destructive/80' : 'text-muted-foreground'}`}>{formattedTime}</span>
           </div>
         </div>
       </div>
@@ -226,7 +244,7 @@ const WtpPage: React.FC = () => {
               const pumpTag = findTag(pumpId);
               const ptSensor = sensorMap[ptId];
               const ptTag = findTag(ptId);
-              const isPumpOn = ptTag && ptTag.status === 'connected' ? ptTag.value > 1.5 : false;
+              const isPumpOn = ptTag && !isTagOffline(ptTag) && ptTag.status === 'connected' ? ptTag.value > 1.5 : false;
               return (
                 <div key={pumpId} className="flex flex-col gap-3">
                   {pumpSensor && pumpTag && (

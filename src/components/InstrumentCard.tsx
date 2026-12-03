@@ -22,6 +22,7 @@ import { TrendingUp, Wifi, WifiOff, CircleSlash, TriangleAlert } from 'lucide-re
 import { AlarmBellButton } from './AlarmBellButton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTagConnection } from '@/hooks/useTagConnection';
+import { formatLastSeen } from '@/lib/telemetryQuality';
 
 /**
  * Master UI toggle to control visibility of status indicators (health badges, connection icons, alert borders, live status dots) on instrument cards.
@@ -53,8 +54,13 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
   }, [tag.value]);
 
   // Single shared connection rule (see useTagConnection).
-  // 'connected' | 'inactive' | 'no-data'
+  // 'connected' | 'inactive' | 'stale' | 'fault' | 'no-data'
   const connection = useTagConnection(tag);
+  const isOffline = connection === 'no-data';
+  const displayValue = isOffline ? 0 : tag.value;
+  const formattedTimestamp = isOffline
+    ? (tag.lastDataTime ? `Offline · Last: ${formatLastSeen(tag.lastDataTime)}` : 'Offline · No data')
+    : formatLastSeen(tag.lastDataTime ?? tag.timestamp);
 
   const handleAlarmSave = useCallback((settings: AlarmSettings) => {
     updateTagAlarmSettings(section, tag.id, settings);
@@ -82,34 +88,34 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
       case 'pt': {
         const isPt5 = tag.id === 'WTP-PT5';
         const ptSize = isPt5 ? 160 : 130;
-        return <PtGauge value={tag.value} min={tag.min} max={tag.max} unit={tag.unit} label={tag.label} size={ptSize} variant={isPt5 ? 'cwph' : 'default'} />;
+        return <PtGauge value={displayValue} min={tag.min} max={tag.max} unit={tag.unit} label={tag.label} size={ptSize} variant={isPt5 ? 'cwph' : 'default'} />;
       }
       case 'combined_pt':
         // Combined Header Pressure — amber/orange, bigger gauge
-        return <PtGauge value={tag.value} min={tag.min} max={tag.max} unit={tag.unit} label={tag.label} size={175} variant="combined" />;
+        return <PtGauge value={displayValue} min={tag.min} max={tag.max} unit={tag.unit} label={tag.label} size={175} variant="combined" />;
       case 'lt':
         if (section === 'oht') {
-          return <OhtLevelTank value={tag.value} min={tag.min} max={tag.max} unit={tag.unit} />;
+          return <OhtLevelTank value={displayValue} min={tag.min} max={tag.max} unit={tag.unit} />;
         }
         if (section === 'wtp') {
           const wtpVariant = sensor.id.includes('CW') ? 'clearwater' : 'backwash';
-          return <WtpLevelTank value={tag.value} min={tag.min} max={tag.max} unit={tag.unit} variant={wtpVariant} />;
+          return <WtpLevelTank value={displayValue} min={tag.min} max={tag.max} unit={tag.unit} variant={wtpVariant} />;
         }
-        return <LevelBar value={tag.value} min={tag.min} max={tag.max} unit={tag.unit} label={tag.label} />;
+        return <LevelBar value={displayValue} min={tag.min} max={tag.max} unit={tag.unit} label={tag.label} />;
       case 'flow': {
         const flowDir = sensor.id?.toLowerCase().includes('in') ? 'inlet' as const
           : sensor.id?.toLowerCase().includes('out') ? 'outlet' as const
           : undefined;
-        return <FlowIndicator value={tag.value} unit={tag.unit} max={tag.max} direction={flowDir} />;
+        return <FlowIndicator value={displayValue} unit={tag.unit} max={tag.max} direction={flowDir} />;
       }
       case 'totalizer':
-        return <TotalizerDisplay value={tag.value} unit={tag.unit} />;
+        return <TotalizerDisplay value={displayValue} unit={tag.unit} />;
       case 'valve':
-        return <ValveIcon isOpen={tag.value > 0.5} />;
+        return <ValveIcon isOpen={displayValue > 0.5} />;
       case 'kw':
         return (
           <div className="flex flex-col items-center w-full">
-            <KwBar value={tag.value} max={tag.max} unit={tag.unit} />
+            <KwBar value={displayValue} max={tag.max} unit={tag.unit} />
             {showNotInstalled && (
               <span className="text-[10px] font-semibold text-destructive/70 mt-1">Device Not Installed</span>
             )}
@@ -117,19 +123,19 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
         );
       case 'pump':
         if (pumpComponent === 'wtp') {
-          return <WtpPump isOn={tag.value > 0.5} label={sensor.label} size={100} />;
+          return <WtpPump isOn={displayValue > 0.5} label={sensor.label} size={100} />;
         }
-        return <IntakePump isOn={tag.value > 0.5} label={sensor.label} size={100} />;
+        return <IntakePump isOn={displayValue > 0.5} label={sensor.label} size={100} />;
       case 'temperature':
-        return <TemperatureDisplay value={tag.value} unit={tag.unit} min={tag.min} max={tag.max} />;
+        return <TemperatureDisplay value={displayValue} unit={tag.unit} min={tag.min} max={tag.max} />;
       case 'ph':
-        return <PhAnalyzer value={tag.value} unit={tag.unit} />;
+        return <PhAnalyzer value={displayValue} unit={tag.unit} />;
       case 'turbidity':
-        return <TurbidityAnalyzer value={tag.value} max={tag.max} unit={tag.unit} />;
+        return <TurbidityAnalyzer value={displayValue} max={tag.max} unit={tag.unit} />;
       case 'chlorine':
-        return <ChlorineAnalyzer value={tag.value} max={tag.max} unit={tag.unit} />;
+        return <ChlorineAnalyzer value={displayValue} max={tag.max} unit={tag.unit} />;
       case 'fcv': {
-        const fcvOpen = tag.value > 0.5;
+        const fcvOpen = displayValue > 0.5;
         const strokeColor = fcvOpen ? 'hsl(var(--success))' : 'hsl(var(--destructive))';
 
         return (
@@ -173,7 +179,7 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
         return (
           <div className="flex items-baseline gap-2">
             <span className={`text-3xl font-mono font-bold scada-value ${isFlickering ? 'value-flicker' : ''}`}>
-              {tag.value.toFixed(2)}
+              {isOffline ? '--.--' : displayValue.toFixed(2)}
             </span>
             <span className="text-xs text-muted-foreground">{tag.unit}</span>
           </div>
@@ -185,10 +191,21 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
   const isFcv = sensor.instrumentType === 'fcv';
 
   const getHealthBadge = () => {
+    // Always surface offline, fault, and delay warnings so stale cached values are never mistaken for live readings.
+    if (connection === 'fault') {
+      return <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-orange-500/15 text-orange-500 border border-orange-500/30">FAULT</span>;
+    }
+    if (connection === 'stale') {
+      return <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-warning/15 text-warning border border-warning/30">DELAY</span>;
+    }
+    if (connection === 'no-data') {
+      return <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-destructive/15 text-destructive border border-destructive/30">OFFLINE</span>;
+    }
+
     if (!SHOW_CARD_STATUS_INDICATOR) return null;
 
     if (isFcv) {
-      const isOpen = tag.value > 0.5;
+      const isOpen = displayValue > 0.5;
       return (
         <span className={`text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider ${
           isOpen 
@@ -200,19 +217,9 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
       );
     }
 
-    if (connection === 'fault') {
-      return <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-orange-500/15 text-orange-500 border border-orange-500/30">FAULT</span>;
-    }
-    if (connection === 'stale') {
-      return <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-warning/15 text-warning border border-warning/30">DELAY</span>;
-    }
-    if (connection === 'no-data') {
-      return <span className="text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider bg-destructive/15 text-destructive border border-destructive/30 animate-pulse">OFF</span>;
-    }
-
     // For communicating pumps: binary ON / OFF driven by PT readings.
     if (isPump) {
-      const isRunning = tag.value > 0.5;
+      const isRunning = displayValue > 0.5;
       return (
         <span className={`text-[8px] sm:text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider ${
           isRunning 
@@ -242,35 +249,36 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
   };
 
   const ConnIcon: React.FC<{ className?: string }> = ({ className }) => {
+    if (connection === 'fault') return <TriangleAlert className={`${className} text-orange-500 animate-pulse`} />;
+    if (connection === 'stale') return <CircleSlash className={`${className} text-warning animate-pulse`} />;
+    if (connection === 'no-data') return <WifiOff className={`${className} text-destructive`} />;
+
     if (!SHOW_CARD_STATUS_INDICATOR) return null;
 
     if (isFcv) {
-      const isOpen = tag.value > 0.5;
+      const isOpen = displayValue > 0.5;
       return (
         <div className={`w-2 h-2 rounded-full shrink-0 ${isOpen ? 'bg-success pulse-live' : 'bg-destructive/70'}`} />
       );
     }
-    if (connection === 'fault') return <TriangleAlert className={`${className} text-orange-500 animate-pulse`} />;
-    if (connection === 'stale') return <CircleSlash className={`${className} text-warning animate-pulse`} />;
-    if (connection === 'no-data') return <WifiOff className={`${className} text-destructive animate-pulse`} />;
     if (isPump) {
-      const isRunning = tag.value > 0.5;
+      const isRunning = displayValue > 0.5;
       return (
         <div className={`w-2 h-2 rounded-full shrink-0 ${isRunning ? 'bg-success pulse-live' : 'bg-destructive/70'}`} />
       );
     }
     if (connection === 'connected') return <Wifi className={`${className} text-success`} />;
     if (connection === 'inactive') return <CircleSlash className={`${className} text-sky-500`} />;
-    return <WifiOff className={`${className} text-destructive animate-pulse`} />;
+    return <WifiOff className={`${className} text-destructive`} />;
   };
 
   if (isDigital) {
-    const isPumpRunning = isPump && tag.value > 0.5;
+    const isPumpRunning = isPump && displayValue > 0.5;
     return (
       <div
         className={`premium-card rounded-xl p-3 sm:p-4 relative overflow-visible opacity-0 animate-fade-in flex flex-col h-full ${
-          SHOW_CARD_STATUS_INDICATOR && connection === 'no-data' ? 'border-destructive/50' : ''
-        } ${SHOW_CARD_STATUS_INDICATOR && connection === 'stale' ? 'border-warning/50' : ''} ${SHOW_CARD_STATUS_INDICATOR && connection === 'fault' ? 'border-orange-500/50' : ''} ${SHOW_CARD_STATUS_INDICATOR && !isPump && connection === 'inactive' ? 'border-sky-500/30' : ''}`}
+          connection === 'no-data' ? 'border-destructive/40 opacity-80' : ''
+        } ${connection === 'stale' ? 'border-warning/50' : ''} ${connection === 'fault' ? 'border-orange-500/50' : ''} ${SHOW_CARD_STATUS_INDICATOR && !isPump && connection === 'inactive' ? 'border-sky-500/30' : ''}`}
         style={{ animationDelay: `${index * 40}ms` }}
       >
         <div className="relative z-10 flex flex-col flex-1">
@@ -281,14 +289,14 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
             </div>
             {getHealthBadge()}
           </div>
-          <div className="flex-1 flex items-center justify-center">
+          <div className={`flex-1 flex items-center justify-center ${isOffline ? 'opacity-45 grayscale' : ''}`}>
             {renderInstrument()}
           </div>
           <div className="flex items-center gap-1 mt-1">
-            {SHOW_CARD_STATUS_INDICATOR && (isPump ? isPumpRunning : isFcv ? tag.value > 0.5 : connection === 'connected') && (
+            {SHOW_CARD_STATUS_INDICATOR && (isPump ? isPumpRunning : isFcv ? displayValue > 0.5 : connection === 'connected') && (
               <div className="w-1.5 h-1.5 rounded-full bg-success pulse-live shrink-0" />
             )}
-            <span className="text-[9px] sm:text-[10px] text-muted-foreground font-mono truncate">{tag.timestamp.toLocaleTimeString()}</span>
+            <span className={`text-[9px] sm:text-[10px] font-mono truncate ${isOffline ? 'text-destructive/80' : 'text-muted-foreground'}`}>{formattedTimestamp}</span>
           </div>
         </div>
       </div>
@@ -302,9 +310,9 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
           premium-card rounded-xl p-2 sm:p-3 relative overflow-visible cursor-pointer
           opacity-0 animate-fade-in
           flex flex-col h-full
-          ${SHOW_CARD_STATUS_INDICATOR && connection === 'no-data' ? 'border-destructive/50' : ''}
-          ${SHOW_CARD_STATUS_INDICATOR && connection === 'stale' ? 'border-warning/50' : ''}
-          ${SHOW_CARD_STATUS_INDICATOR && connection === 'fault' ? 'border-orange-500/50' : ''}
+          ${connection === 'no-data' ? 'border-destructive/40' : ''}
+          ${connection === 'stale' ? 'border-warning/50' : ''}
+          ${connection === 'fault' ? 'border-orange-500/50' : ''}
           ${SHOW_CARD_STATUS_INDICATOR && connection === 'inactive' ? 'border-sky-500/30' : ''}
         `}
         style={{ animationDelay: `${index * 40}ms` }}
@@ -336,7 +344,7 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
             </div>
           </div>
 
-          <div className="flex-1 flex items-center justify-center py-0.5 sm:py-1 overflow-hidden">
+          <div className={`flex-1 flex items-center justify-center py-0.5 sm:py-1 overflow-hidden ${isOffline ? 'opacity-45 grayscale' : ''}`}>
             {renderInstrument()}
           </div>
 
@@ -344,12 +352,12 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
             {(tag.highSetpoint !== undefined || tag.lowSetpoint !== undefined) && (
               <div className="flex gap-0.5 sm:gap-1 text-xs mt-1">
                 {tag.highSetpoint !== undefined && (
-                  <span className={`px-1 sm:px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-mono ${tag.value > tag.highSetpoint ? 'bg-destructive/20 text-destructive' : 'bg-secondary text-muted-foreground'}`}>
+                  <span className={`px-1 sm:px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-mono ${!isOffline && displayValue > tag.highSetpoint ? 'bg-destructive/20 text-destructive' : 'bg-secondary text-muted-foreground'}`}>
                     H:{tag.highSetpoint}
                   </span>
                 )}
                 {tag.lowSetpoint !== undefined && (
-                  <span className={`px-1 sm:px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-mono ${tag.value < tag.lowSetpoint ? 'bg-warning/20 text-warning' : 'bg-secondary text-muted-foreground'}`}>
+                  <span className={`px-1 sm:px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-mono ${!isOffline && displayValue < tag.lowSetpoint ? 'bg-warning/20 text-warning' : 'bg-secondary text-muted-foreground'}`}>
                     L:{tag.lowSetpoint}
                   </span>
                 )}
@@ -358,7 +366,7 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
 
             <div className="flex items-center gap-1 mt-1">
               {SHOW_CARD_STATUS_INDICATOR && connection === 'connected' && <div className="w-1.5 h-1.5 rounded-full bg-success pulse-live shrink-0" />}
-              <span className="text-[9px] sm:text-[10px] text-muted-foreground font-mono truncate">{tag.timestamp.toLocaleTimeString()}</span>
+              <span className={`text-[9px] sm:text-[10px] font-mono truncate ${isOffline ? 'text-destructive/80' : 'text-muted-foreground'}`}>{formattedTimestamp}</span>
             </div>
           </div>
         </div>
@@ -371,7 +379,7 @@ const InstrumentCard: React.FC<InstrumentCardProps> = memo(({ tag, sensor, secti
       {showTrends && (
         <SensorTrendModal open={showTrends} onOpenChange={setShowTrends}
           tagId={tag.id} label={tag.label} unit={tag.unit} section={section}
-          highSetpoint={tag.highSetpoint} lowSetpoint={tag.lowSetpoint} currentValue={tag.value} />
+          highSetpoint={tag.highSetpoint} lowSetpoint={tag.lowSetpoint} currentValue={displayValue} />
       )}
     </>
   );

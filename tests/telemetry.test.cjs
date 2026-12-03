@@ -70,3 +70,24 @@ test('shared status thresholds tolerate cellular delays and expire honestly',()=
   assert.equal(connection({...reading,lastDataTime:new Date(Date.now()-6*60000)}),'stale');
   assert.equal(connection({...reading,lastDataTime:new Date(Date.now()-16*60000)}),'no-data');
 });
+test('stale cloud readings (>15m) never expose cached values as current',()=>{
+  const now=Date.parse('2026-12-03T11:00:00Z');
+  const staleRow={value:65.7265,quality:'good',received_at:'2026-11-15T18:26:19.572Z'};
+  const baseTag={...tag,id:'INT-LT',value:0,status:'unknown',lastDataTime:undefined};
+  const next=cloud.applyCloudReading(baseTag,staleRow,now);
+  assert.equal(next.status,'disconnected');
+  assert.equal(next.isActive,false);
+  assert.equal(next.value,0);
+  assert.equal(next.lastDataTime.toISOString(),'2026-11-15T18:26:19.572Z');
+  assert.equal(quality.isTagOffline(next,now),true);
+  assert.equal(quality.getLiveTagValue(next,0,now),0);
+});
+test('live values expire automatically once telemetry crosses offline window',()=>{
+  const now=Date.parse('2026-12-03T11:00:00Z');
+  const freshTag={...tag,value:73.3,status:'connected',lastDataTime:new Date(now-2*60*1000)};
+  assert.equal(quality.isTagOffline(freshTag,now),false);
+  assert.equal(quality.getLiveTagValue(freshTag,0,now),73.3);
+  const expiredTag={...freshTag,lastDataTime:new Date(now-16*60*1000)};
+  assert.equal(quality.isTagOffline(expiredTag,now),true);
+  assert.equal(quality.getLiveTagValue(expiredTag,0,now),0);
+});

@@ -1,7 +1,10 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { MohgaonSensor } from '@/config/mohgaonSensors';
 import SensorStatusStrip from './SensorStatusStrip';
+import OfflineTelemetryBanner from './OfflineTelemetryBanner';
 import { useOhtFcvInterlock } from '@/hooks/useOhtFcvInterlock';
+import { getLiveTagValue, isTagOffline } from '@/lib/telemetryQuality';
+import { useNowTick } from '@/hooks/useTagConnection';
 
 interface CircularGaugeProps {
   cx: number;
@@ -12,13 +15,15 @@ interface CircularGaugeProps {
   max: number;
   label: string;
   unit: string;
+  offline?: boolean;
 }
 
-const CircularGauge: React.FC<CircularGaugeProps> = ({ cx, cy, r, value, min, max, label, unit }) => {
+const CircularGauge: React.FC<CircularGaugeProps> = ({ cx, cy, r, value, min, max, label, unit, offline = false }) => {
   const [val, setVal] = useState(value);
   useEffect(() => { setVal(value); }, [value]);
 
-  const pNorm = Math.max(0, Math.min(1, (val - min) / (max - min)));
+  const effectiveVal = offline ? min : val;
+  const pNorm = offline ? 0 : Math.max(0, Math.min(1, (effectiveVal - min) / (max - min)));
   const percentage = pNorm * 100;
   const nAngle = -120 + pNorm * 240;
   const nLen = r - 12;
@@ -90,9 +95,9 @@ const CircularGauge: React.FC<CircularGaugeProps> = ({ cx, cy, r, value, min, ma
       <rect x={cx - (r > 45 ? 40 : 30)} y={cy - r - (r > 45 ? 30 : 25)} width={r > 45 ? 80 : 60} height={r > 45 ? 22 : 18} rx="4" fill="hsl(var(--card))" stroke="hsl(var(--border))" strokeWidth="1" />
       <text x={cx} y={cy - r - (r > 45 ? 14 : 12)} textAnchor="middle" fontSize={r > 45 ? 12 : 10} fontWeight="900" fill="hsl(var(--foreground))" letterSpacing="0.5px text-transform uppercase">{label}</text>
 
-      <rect x={cx - (r > 45 ? 36 : 28)} y={cy + r + 10} width={r > 45 ? 72 : 56} height={r > 45 ? 28 : 24} rx="5" fill="hsl(var(--secondary))" stroke="hsl(var(--border))" strokeWidth="1" />
-      <text x={cx} y={cy + r + (r > 45 ? 30 : 27)} textAnchor="middle" fontSize={r > 45 ? 15 : 13} fontWeight="800" fill="hsl(var(--foreground))" fontFamily="ui-monospace, monospace">
-        {val.toFixed(1)} <tspan fontSize={r > 45 ? 10 : 8} fill="hsl(var(--muted-foreground))">{unit}</tspan>
+      <rect x={cx - (r > 45 ? 36 : 28)} y={cy + r + 10} width={r > 45 ? 72 : 56} height={r > 45 ? 28 : 24} rx="5" fill="hsl(var(--secondary))" stroke={offline ? 'hsl(var(--destructive) / 0.4)' : 'hsl(var(--border))'} strokeWidth="1" />
+      <text x={cx} y={cy + r + (r > 45 ? 30 : 27)} textAnchor="middle" fontSize={r > 45 ? 15 : 13} fontWeight="800" fill={offline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'} fontFamily="ui-monospace, monospace">
+        {offline ? '--.-' : val.toFixed(1)} <tspan fontSize={r > 45 ? 10 : 8} fill="hsl(var(--muted-foreground))">{unit}</tspan>
       </text>
     </g>
   );
@@ -105,6 +110,7 @@ export interface OhtProcessSimulationProps {
 }
 
 const OhtProcessSimulation: React.FC<OhtProcessSimulationProps> = ({ sensors, tags, config }) => {
+  const now = useNowTick(10_000);
   const getSensor = (key: string) => sensors.find(s => 
     s.mqttKey === key || 
     s.mqttKey.endsWith(`_${key}`) || 
@@ -120,7 +126,8 @@ const OhtProcessSimulation: React.FC<OhtProcessSimulationProps> = ({ sensors, ta
   };
 
   const ltTag = getTag('LEVEL');
-  const ltVal = ltTag?.value || 0;
+  const ltOffline = isTagOffline(ltTag, now);
+  const ltVal = getLiveTagValue(ltTag, 0, now);
 
   const ptTag = getTag('PT_01');
   const fInTag = getTag('FLOW');
@@ -129,9 +136,15 @@ const OhtProcessSimulation: React.FC<OhtProcessSimulationProps> = ({ sensors, ta
   const totalizerSensor = sensors.find(s => s.instrumentType === 'totalizer');
   const totTag = totalizerSensor ? tags.find(t => t.id === totalizerSensor.id) : null;
 
-  const ptVal = ptTag?.value || 0;
-  const fInVal = fInTag?.value || 0;
-  const totVal = totTag?.value || 0;
+  const ptOffline = isTagOffline(ptTag, now);
+  const fInOffline = isTagOffline(fInTag, now);
+  const totOffline = isTagOffline(totTag, now);
+
+  const ptVal = getLiveTagValue(ptTag, 0, now);
+  const fInVal = getLiveTagValue(fInTag, 0, now);
+  const totVal = getLiveTagValue(totTag, 0, now);
+  const unitSensorIds = useMemo(() => new Set(sensors.filter(s => !s.notInstalled).map(s => s.id)), [sensors]);
+  const unitTags = useMemo(() => tags.filter(t => unitSensorIds.has(t.id)), [tags, unitSensorIds]);
 
   const tankKey = config.groupKey || `oht-${config.label.replace('#', '')}`;
 
@@ -212,9 +225,13 @@ const OhtProcessSimulation: React.FC<OhtProcessSimulationProps> = ({ sensors, ta
   const waterY = ty + th - waterHeight;
 
   // Color-coded status (matching OHT card logic)
-  const levelPct = Math.min(100, Math.max(0, ltVal));
-  const statusColor = levelPct >= 70 ? 'hsl(var(--success))' : levelPct >= 40 ? 'hsl(var(--warning))' : 'hsl(var(--destructive))';
-  const statusText = levelPct >= 70 ? 'GOOD' : levelPct >= 40 ? 'MEDIUM' : levelPct > 0 ? 'LOW' : 'EMPTY';
+  const levelPct = ltOffline ? 0 : Math.min(100, Math.max(0, ltVal));
+  const statusColor = ltOffline
+    ? 'hsl(var(--destructive))'
+    : levelPct >= 70 ? 'hsl(var(--success))' : levelPct >= 40 ? 'hsl(var(--warning))' : 'hsl(var(--destructive))';
+  const statusText = ltOffline
+    ? 'OFFLINE'
+    : levelPct >= 70 ? 'GOOD' : levelPct >= 40 ? 'MEDIUM' : levelPct > 0 ? 'LOW' : 'EMPTY';
 
   // Side gauge bar dimensions
   const gaugeX = tcx + tw / 2 + 30;
@@ -226,6 +243,7 @@ const OhtProcessSimulation: React.FC<OhtProcessSimulationProps> = ({ sensors, ta
   return (
     <div className="w-full relative overflow-hidden bg-background border border-border/50 rounded-2xl p-1 md:p-3">
       <div className="relative z-10">
+        <OfflineTelemetryBanner tags={unitTags} stationName={config.title || `OHT-${config.label?.replace('#', '')}`} />
         <SensorStatusStrip
           tags={tags}
           sensorIds={sensors.filter(s => !s.notInstalled).map(s => s.id)}
@@ -308,7 +326,7 @@ const OhtProcessSimulation: React.FC<OhtProcessSimulationProps> = ({ sensors, ta
           {/* Outlet Pipe */}
           <g>
             {drawPipe(outPipePath, pipeW)}
-            {fOutTag && drawWaterFlow(outPipePath, fOutTag.value || 0, (fOutTag.value || 0) > 0)}
+            {fOutTag && !isTagOffline(fOutTag, now) && drawWaterFlow(outPipePath, getLiveTagValue(fOutTag, 0, now), getLiveTagValue(fOutTag, 0, now) > 0)}
           </g>
 
           <g>
@@ -429,8 +447,8 @@ const OhtProcessSimulation: React.FC<OhtProcessSimulationProps> = ({ sensors, ta
             <text x={tcx} y={ty + 25} textAnchor="middle" fontSize="10" fontWeight="700" fill="hsl(var(--muted-foreground))" fontFamily="ui-monospace, monospace" letterSpacing="1.5px">TANK LEVEL</text>
 
             {/* Value */}
-            <text x={tcx} y={ty + 48} textAnchor="middle" fontSize="24" fontWeight="800" fill={statusColor} fontFamily="ui-monospace, monospace">
-              {ltVal.toFixed(1)}<tspan fontSize="13" fill="hsl(var(--muted-foreground))"> %</tspan>
+            <text x={tcx} y={ty + 48} textAnchor="middle" fontSize="24" fontWeight="800" fill={ltOffline ? 'hsl(var(--muted-foreground))' : statusColor} fontFamily="ui-monospace, monospace">
+              {ltOffline ? '--.-' : ltVal.toFixed(1)}<tspan fontSize="13" fill="hsl(var(--muted-foreground))"> %</tspan>
             </text>
 
             {/* OHT name watermark — moved up */}
@@ -455,7 +473,7 @@ const OhtProcessSimulation: React.FC<OhtProcessSimulationProps> = ({ sensors, ta
 
                 <rect x={efmX - 45} y={hTop + 30} width={90} height={40} rx="4" fill="hsl(var(--secondary))" stroke="hsl(var(--border))" strokeWidth="1" />
                 <rect x={efmX - 42} y={hTop + 33} width={84} height={34} rx="3" fill="hsl(142 71% 45% / 0.1)" />
-                <text x={efmX} y={hTop + 57} textAnchor="middle" fill="hsl(var(--foreground))" style={{ fontSize: '18px', fontFamily: "ui-monospace, monospace", fontWeight: 800 }}>{fInVal.toFixed(2)}</text>
+                <text x={efmX} y={hTop + 57} textAnchor="middle" fill={fInOffline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'} style={{ fontSize: '18px', fontFamily: "ui-monospace, monospace", fontWeight: 800 }}>{fInOffline ? '--.--' : fInVal.toFixed(2)}</text>
 
                 <rect x={efmX - nW / 2} y={hTop + 16 + hH} width={nW} height={efmY - (hTop + 16 + hH) - 10} fill="#64748b" stroke="#475569" strokeWidth="1" />
                 <rect x={efmX - nW / 2 - 6} y={efmY - 16} width={nW + 12} height={10} rx={3} fill={pVDark} stroke={pVDark} strokeWidth="1.5" />
@@ -463,12 +481,12 @@ const OhtProcessSimulation: React.FC<OhtProcessSimulationProps> = ({ sensors, ta
                 <g>
                   <rect x={efmX - 95} y={efmY + 40} width={190} height={95} rx={12} fill="hsl(199 89% 48% / 0.06)" stroke="hsl(199 89% 48% / 0.5)" strokeWidth="1.5" style={{ filter: 'drop-shadow(0 6px 10px rgba(0,0,0,0.12))' }} />
                   <text x={efmX} y={efmY + 61} textAnchor="middle" fontSize="13" fontWeight="800" fill="hsl(199 89% 55%)" letterSpacing="1px">FLOW RATE</text>
-                  <text x={efmX} y={efmY + 87} textAnchor="middle" fontSize="26" fontWeight="900" fill="hsl(var(--foreground))" fontFamily="ui-monospace">{fInVal.toFixed(1)} <tspan fontSize="13" fill="hsl(var(--muted-foreground))" fontWeight="600">m³/h</tspan></text>
+                  <text x={efmX} y={efmY + 87} textAnchor="middle" fontSize="26" fontWeight="900" fill={fInOffline ? 'hsl(var(--muted-foreground))' : 'hsl(var(--foreground))'} fontFamily="ui-monospace">{fInOffline ? '--.-' : fInVal.toFixed(1)} <tspan fontSize="13" fill="hsl(var(--muted-foreground))" fontWeight="600">m³/h</tspan></text>
 
                   <rect x={efmX - 75} y={efmY + 99} width={150} height="7" rx="3" fill="hsl(199 89% 48% / 0.2)" />
-                  <rect x={efmX - 75} y={efmY + 99} width={150 * Math.min(1, fInVal / 50)} height="7" rx="3" fill="hsl(199 89% 48%)" className="transition-all duration-500" />
+                  <rect x={efmX - 75} y={efmY + 99} width={fInOffline ? 0 : 150 * Math.min(1, fInVal / 50)} height="7" rx="3" fill="hsl(199 89% 48%)" className="transition-all duration-500" />
 
-                  <text x={efmX} y={efmY + 123} textAnchor="middle" fontSize="12" fontWeight="800" fill="hsl(199 89% 55% / 0.8)">TOTALIZER: {totVal.toLocaleString()} m³</text>
+                  <text x={efmX} y={efmY + 123} textAnchor="middle" fontSize="12" fontWeight="800" fill={totOffline ? 'hsl(var(--muted-foreground))' : 'hsl(199 89% 55% / 0.8)'}>TOTALIZER: {totOffline ? '---' : `${totVal.toLocaleString()} m³`}</text>
                 </g>
               </g>
             );
@@ -572,7 +590,7 @@ const OhtProcessSimulation: React.FC<OhtProcessSimulationProps> = ({ sensors, ta
           <g>
             <path d={`M ${ptX} ${pillarY + pillarH} L ${ptX} ${pillarY + pillarH - 40}`} fill="none" stroke="#475569" strokeWidth="6" />
             <circle cx={ptX} cy={pillarY + pillarH} r="6" fill="#475569" />
-            <CircularGauge cx={ptX} cy={pillarY + pillarH - 100} r={55} value={ptVal} min={0} max={ptTag?.max ?? 10} label="PT Inlet" unit="Bar" />
+            <CircularGauge cx={ptX} cy={pillarY + pillarH - 100} r={55} value={ptVal} min={0} max={ptTag?.max ?? 10} label="PT Inlet" unit="Bar" offline={ptOffline} />
           </g>
 
         </svg>

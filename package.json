@@ -8,7 +8,10 @@
     "build": "vite build",
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "alerts:monitor": "node --env-file-if-exists=.env server/alerts/worker.js",
+    "alerts:test-live": "node --env-file-if-exists=.env server/alerts/worker.js --test-live",
+    "test:alerts": "node --test scripts/test-slack-alerts.js tests/scada-alert-monitor.test.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

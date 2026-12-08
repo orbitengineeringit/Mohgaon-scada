@@ -37,7 +37,7 @@ declare namespace EdgeRuntime {
 // Map Deno-style URL imports to their npm equivalents so TypeScript can
 // resolve types from the root node_modules folder.
 
-declare module "https://esm.sh/@supabase/supabase-js@2.45.0" {
+declare module "npm:@supabase/supabase-js@2.45.0" {
   export * from "@supabase/supabase-js";
 }
 

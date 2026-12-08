@@ -6,6 +6,9 @@ verify_jwt = false
 [functions.scada-ingest]
 verify_jwt = false
 
+[functions.scada-alert-monitor]
+verify_jwt = false
+
 [functions.export-historian-data]
 verify_jwt = false
 

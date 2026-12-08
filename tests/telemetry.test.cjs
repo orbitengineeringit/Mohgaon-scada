@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const {EventEmitter} = require('node:events');
 const vm = require('node:vm');
 const ts = require('typescript');
 
@@ -18,12 +19,79 @@ const quality = load('src/lib/telemetryQuality.ts').exports;
 const cloud = load('src/hooks/useCloudTelemetrySync.ts',{
   '@/lib/telemetryQuality':quality,'@/integrations/supabase/client':{},'@/contexts/ScadaContext':{},'@/lib/errorLogger':{},
 }).exports;
+const telemetry = load('supabase/functions/scada-ingest/telemetry.ts').exports;
 const backend = load('supabase/functions/scada-ingest/index.ts',{
-  'https://esm.sh/@supabase/supabase-js@2.45.0':{},'npm:mqtt@5.10.4':{},
+  './telemetry.ts':telemetry,
+  '../_shared/collector-alert-capture.js':{},
+  '../_shared/alertConfig.json':require('../config/alertConfig.json'),
+  'npm:@supabase/supabase-js@2.45.0':{},'npm:mqtt@5.10.4':{},
 },{Deno:{env:{get:()=>undefined},serve:()=>{}}}).context;
-const {mapReadings,parsePayload,SENSORS,topicSetup} = vm.runInContext('({mapReadings,parsePayload,SENSORS,topicSetup})',backend);
+const {mapReadings,parsePayload,SENSORS} = telemetry;
+const topicSetup = vm.runInContext('topicSetup',backend);
 const map = (section,payload,subsection) => mapReadings({section,subsection,payload,topic:'test',timestamp:new Date()});
 const tag={id:'WTP-LT-BW',value:40,min:0,max:100,unit:'%',instrumentType:'lt',status:'connected',lastDataTime:new Date('2026-09-19T12:00:00Z')};
+
+test('collector continues scaled ingestion when the alert checkpoint RPC fails', async () => {
+  const capture = await import('../supabase/functions/_shared/collector-alert-capture.js');
+  let handler;
+  let job;
+  const readings = [];
+  const captured = [];
+  const db = {
+    from(table) {
+      return {
+        select() { return this; }, order() { return this; }, limit() { return this; },
+        async maybeSingle() { return {data:table === 'gis_config' ? {cron_secret:'collector-test'} : null}; },
+        async insert() { return {error:null}; }, async upsert() { return {error:null}; },
+        update() { return {eq:async () => ({error:null})}; },
+      };
+    },
+    rpc(name, arg) {
+      if (name === 'scada_alert_capture') {
+        captured.push(...arg.p_frames);
+        return {abortSignal:async () => ({error:new Error('checkpoint unavailable')})};
+      }
+      assert.equal(name, 'ingest_telemetry');
+      readings.push(...arg.readings);
+      return Promise.resolve({data:arg.readings.length,error:null});
+    },
+  };
+  const mqtt = {default:{connect() {
+    const client = new EventEmitter();
+    client.end = () => {};
+    client.subscribe = (topics, _options, added) => {
+      added(null, topics.map(topic => ({topic,qos:0})));
+      setImmediate(() => {
+        client.emit('message','mohgaon/wtp',Buffer.from('{"BW_LT":10}'),{retain:true});
+        client.emit('message','mohgaon/wtp',Buffer.from('{"BW_LT":100.9,"RAW_EFM_FLOW":71000}'),{retain:false});
+      });
+    };
+    setImmediate(() => client.emit('connect'));
+    return client;
+  }}};
+  load('supabase/functions/scada-ingest/index.ts',{
+    './telemetry.ts':telemetry,
+    '../_shared/collector-alert-capture.js':capture,
+    '../_shared/alertConfig.json':{default:require('../config/alertConfig.json')},
+    'npm:@supabase/supabase-js@2.45.0':{createClient:() => db},
+    'npm:mqtt@5.10.4':mqtt,
+  },{crypto,Request,Response,AbortSignal,
+    console:{log() {},warn() {},error() {}},
+    setTimeout:(callback,ms) => setTimeout(callback,ms === 75000 ? 30 : ms),
+    EdgeRuntime:{waitUntil:promise => {job = promise;}},
+    Deno:{env:{get:name => name === 'ALERT_CRON_SECRET' ? 'capture-enabled' : undefined},serve:value => {handler = value;}},
+  });
+  const response = await handler(new Request('https://example.test/scada-ingest',{
+    method:'POST',headers:{'x-cron-key':'collector-test'},body:'{"mode":"collect"}',
+  }));
+  assert.equal(response.status,202);
+  await job;
+  assert.equal(readings.length,2);
+  assert.equal(readings.find(row => row.tag_id === 'WTP-LT-BW').value,100);
+  assert.equal(readings.find(row => row.tag_id === 'WTP-Flow-IN').value,71);
+  assert.equal(captured.length,1);
+  assert.equal(captured[0].readings['WTP-Flow-IN'].value,71);
+});
 
 test('all four OHTs expose exactly four commissioned instruments',()=>{
   for(let i=1;i<=4;i++)assert.equal(SENSORS.filter(s=>s.subsection===`OHT-${i}`).length,4);

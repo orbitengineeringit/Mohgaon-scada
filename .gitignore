@@ -3,7 +3,11 @@
 .env.*
 !.env.example
 *.env
-scripts/
+scripts/*
+!scripts/test-slack-alerts.js
+/data/alert-state*.json*
+/data/.alert-state*.json.*.tmp
+/supabase/.temp/
 
 # Logs
 logs

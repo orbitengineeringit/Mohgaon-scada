@@ -1,0 +1,121 @@
+{
+  "siteName": "Mohgaon",
+  "digestMinuteOffset": 4,
+  "thresholds": {
+    "graceMs": 900000,
+    "warningMs": 1200000,
+    "criticalMs": 21600000,
+    "offlineReminderMs": 86400000,
+    "recoveryMs": 300000,
+    "recoveryPackets": 3,
+    "flappingWindowMs": 7200000,
+    "flappingDrops": 3,
+    "siteCorrelationMs": 180000,
+    "brokerWarmupMs": 300000,
+    "startupWarmupMs": 300000,
+    "badPackets": 3,
+    "faultDebounceMs": 180000,
+    "faultReminderMs": 43200000,
+    "dependencyMs": 600000,
+    "freezeMs": 14400000,
+    "payloadReminderMs": 43200000,
+    "sampleGapMs": 300000
+  },
+  "stations": {
+    "INTAKE": {
+      "stationName": "Intake Well",
+      "section": "intake",
+      "topic": "mohgaon/intake",
+      "tags": {
+        "INT-PT1": { "mqttKey": "PT_1", "label": "Pressure 1 (PT)", "monitoringMode": "always_active", "minValid": -0.05, "maxValid": 10, "unit": "Bar", "collapseTag": true },
+        "INT-PT2": { "mqttKey": "PT_2", "label": "Pressure 2 (PT)", "monitoringMode": "always_active", "minValid": -0.05, "maxValid": 10, "unit": "Bar", "collapseTag": true },
+        "INT-CombinedPT": { "mqttKey": "PT_3", "label": "Main Header Pressure", "monitoringMode": "always_active", "minValid": -0.05, "maxValid": 10, "unit": "Bar", "collapseTag": true },
+        "INT-LT": { "mqttKey": "RLT", "label": "Level (LT)", "monitoringMode": "always_active", "minValid": 0, "maxValid": 100, "unit": "%", "collapseTag": true, "collapseEvidence": true },
+        "INT-Flow": { "mqttKey": "EFM_FLOW", "label": "Flow Meter", "monitoringMode": "always_active", "minValid": 0, "maxValid": 200, "unit": "m³/hr", "collapseTag": true },
+        "INT-Totalizer": { "mqttKey": "EFM", "label": "Totalizer", "monitoringMode": "always_active", "minValid": 0, "maxValid": 999999, "unit": "m³", "collapseTag": false },
+        "INT-KW": { "mqttKey": "KW", "label": "Energy Meter", "monitoringMode": "intentionally_off", "minValid": 0, "maxValid": 100, "unit": "kW", "expected": false },
+        "INT-Pump1": { "mqttKey": "", "label": "VT Pump 1", "monitoringMode": "intermittent_or_standby", "minValid": 0, "maxValid": 1, "unit": "", "expected": false },
+        "INT-Pump2": { "mqttKey": "", "label": "VT Pump 2", "monitoringMode": "intermittent_or_standby", "minValid": 0, "maxValid": 1, "unit": "", "expected": false }
+      }
+    },
+    "WTP": {
+      "stationName": "Water Treatment Plant (WTP)",
+      "section": "wtp",
+      "topic": "mohgaon/wtp",
+      "tags": {
+        "WTP-LT-BW": { "mqttKey": "BW_LT", "label": "Backwash Level", "monitoringMode": "always_active", "minValid": 0, "maxValid": 100, "unit": "%", "collapseTag": true, "collapseEvidence": true },
+        "WTP-LT-CW": { "mqttKey": "CWR_LT", "label": "Clear Water Level", "monitoringMode": "always_active", "minValid": 0, "maxValid": 100, "unit": "%", "collapseTag": true, "collapseEvidence": true },
+        "WTP-PT1": { "mqttKey": "PT_1", "label": "HT Pump 1 Pressure", "monitoringMode": "always_active", "minValid": -0.05, "maxValid": 10, "unit": "Bar", "collapseTag": true },
+        "WTP-PT2": { "mqttKey": "PT_2", "label": "HT Pump 2 Pressure", "monitoringMode": "always_active", "minValid": -0.05, "maxValid": 10, "unit": "Bar", "collapseTag": true },
+        "WTP-HeaderPT": { "mqttKey": "PT_3", "label": "Combined Header Pressure", "monitoringMode": "always_active", "minValid": -0.05, "maxValid": 10, "unit": "Bar", "collapseTag": true },
+        "WTP-CombinedPT1": { "mqttKey": "CWR_PT3_EXCLUDED", "label": "Combined Pressure (P1+P2)", "monitoringMode": "intentionally_off", "minValid": -0.05, "maxValid": 10, "unit": "Bar", "expected": false },
+        "WTP-PT3": { "mqttKey": "CWR_PT_04", "label": "HT Pump 3 PT (N/I)", "monitoringMode": "intentionally_off", "minValid": -0.05, "maxValid": 10, "unit": "Bar", "expected": false },
+        "WTP-PT4": { "mqttKey": "CWR_PT_05", "label": "HT Pump 4 PT (N/I)", "monitoringMode": "intentionally_off", "minValid": -0.05, "maxValid": 10, "unit": "Bar", "expected": false },
+        "WTP-CombinedPT2": { "mqttKey": "CWR_PT_06", "label": "Combined Pressure (P3+P4)", "monitoringMode": "intentionally_off", "minValid": -0.05, "maxValid": 10, "unit": "Bar", "expected": false },
+        "WTP-Flow-IN": { "mqttKey": "RAW_EFM_FLOW", "label": "Inlet Flow Meter", "monitoringMode": "always_active", "minValid": 0, "maxValid": 200, "unit": "m³/hr", "collapseTag": true },
+        "WTP-Totalizer-IN": { "mqttKey": "RAW_EFM", "label": "Inlet Totalizer", "monitoringMode": "always_active", "minValid": 0, "maxValid": 999999, "unit": "m³", "collapseTag": false },
+        "WTP-Flow-OUT": { "mqttKey": "CLR_EFM_FLOW", "label": "Outlet Flow Meter", "monitoringMode": "always_active", "minValid": 0, "maxValid": 200, "unit": "m³/hr", "collapseTag": true },
+        "WTP-Totalizer-OUT": { "mqttKey": "CLR_EFM", "label": "Outlet Totalizer", "monitoringMode": "always_active", "minValid": 0, "maxValid": 999999, "unit": "m³", "collapseTag": false },
+        "WTP-PH-IN": { "mqttKey": "RW_PH", "label": "Inlet pH", "monitoringMode": "always_active", "minValid": 0, "maxValid": 14, "unit": "pH", "collapseTag": true },
+        "WTP-TA-IN": { "mqttKey": "RW_TB", "label": "Inlet Turbidity", "monitoringMode": "always_active", "minValid": 0, "maxValid": 100, "unit": "NTU", "collapseTag": true },
+        "WTP-PH": { "mqttKey": "CWR_PH", "label": "Outlet pH", "monitoringMode": "always_active", "minValid": 0, "maxValid": 14, "unit": "pH", "collapseTag": true },
+        "WTP-CL": { "mqttKey": "CWR_CL", "label": "Outlet Chlorine", "monitoringMode": "always_active", "minValid": 0, "maxValid": 20, "unit": "PPM", "collapseTag": true },
+        "WTP-TA": { "mqttKey": "CWR_TB", "label": "Outlet Turbidity", "monitoringMode": "always_active", "minValid": 0, "maxValid": 100, "unit": "NTU", "collapseTag": true },
+        "WTP-TEM": { "mqttKey": "CWR_TEM", "label": "Outlet Temperature", "monitoringMode": "always_active", "minValid": 0, "maxValid": 60, "unit": "°C", "collapseTag": true },
+        "WTP-KW": { "mqttKey": "KW", "label": "Energy Meter (MFM)", "monitoringMode": "intentionally_off", "minValid": 0, "maxValid": 100, "unit": "kW", "expected": false },
+        "WTP-Pump1": { "mqttKey": "", "label": "HT Pump 1", "monitoringMode": "intermittent_or_standby", "minValid": 0, "maxValid": 1, "unit": "", "expected": false },
+        "WTP-Pump2": { "mqttKey": "", "label": "HT Pump 2", "monitoringMode": "intermittent_or_standby", "minValid": 0, "maxValid": 1, "unit": "", "expected": false },
+        "WTP-Pump3": { "mqttKey": "", "label": "HT Pump 3 (N/I)", "monitoringMode": "intentionally_off", "minValid": 0, "maxValid": 1, "unit": "", "expected": false },
+        "WTP-Pump4": { "mqttKey": "", "label": "HT Pump 4 (N/I)", "monitoringMode": "intentionally_off", "minValid": 0, "maxValid": 1, "unit": "", "expected": false }
+      }
+    },
+    "OHT1": {
+      "stationName": "OHT-1 (Ward No. 04, 300 kL)",
+      "section": "oht",
+      "subsection": "OHT-1",
+      "topic": "mohgaon/oht-1",
+      "tags": {
+        "OHT1-PT": { "mqttKey": "PT", "label": "Pressure (PT)", "monitoringMode": "always_active", "minValid": -0.05, "maxValid": 16, "unit": "Bar", "collapseTag": true },
+        "OHT1-LT": { "mqttKey": "LT", "label": "Level (LT)", "monitoringMode": "always_active", "minValid": 0, "maxValid": 100, "unit": "%", "collapseTag": true, "collapseEvidence": true },
+        "OHT1-Flow-IN": { "mqttKey": "EFM_FLOW", "label": "Flow Meter (Inlet)", "monitoringMode": "always_active", "minValid": 0, "maxValid": 150, "unit": "m³/hr", "collapseTag": true },
+        "OHT1-Totalizer": { "mqttKey": "EFM_1_2", "label": "Totalizer", "monitoringMode": "always_active", "minValid": -999999, "maxValid": 999999, "unit": "m³", "collapseTag": false }
+      }
+    },
+    "OHT2": {
+      "stationName": "OHT-2 (Ward No. 06, 500 kL)",
+      "section": "oht",
+      "subsection": "OHT-2",
+      "topic": "mohgaon/oht-2",
+      "tags": {
+        "OHT2-PT": { "mqttKey": "PT", "label": "Pressure (PT)", "monitoringMode": "always_active", "minValid": -0.05, "maxValid": 16, "unit": "Bar", "collapseTag": true },
+        "OHT2-LT": { "mqttKey": "LT", "label": "Level (LT)", "monitoringMode": "always_active", "minValid": 0, "maxValid": 100, "unit": "%", "collapseTag": true, "collapseEvidence": true },
+        "OHT2-Flow-IN": { "mqttKey": "EFM_FLOW", "label": "Flow Meter (Inlet)", "monitoringMode": "always_active", "minValid": 0, "maxValid": 150, "unit": "m³/hr", "collapseTag": true },
+        "OHT2-Totalizer": { "mqttKey": "EFM_1_2", "label": "Totalizer", "monitoringMode": "always_active", "minValid": -999999, "maxValid": 999999, "unit": "m³", "collapseTag": false }
+      }
+    },
+    "OHT3": {
+      "stationName": "OHT-3 (Ward No. 06, 200 kL)",
+      "section": "oht",
+      "subsection": "OHT-3",
+      "topic": "mohgaon/oht-3",
+      "tags": {
+        "OHT3-PT": { "mqttKey": "PT", "label": "Pressure (PT)", "monitoringMode": "always_active", "minValid": -0.05, "maxValid": 16, "unit": "Bar", "collapseTag": true },
+        "OHT3-LT": { "mqttKey": "LT", "label": "Level (LT)", "monitoringMode": "always_active", "minValid": 0, "maxValid": 100, "unit": "%", "collapseTag": true, "collapseEvidence": true },
+        "OHT3-Flow-IN": { "mqttKey": "EFM_FLOW", "label": "Flow Meter (Inlet)", "monitoringMode": "always_active", "minValid": 0, "maxValid": 150, "unit": "m³/hr", "collapseTag": true },
+        "OHT3-Totalizer": { "mqttKey": "EFM_1_2", "label": "Totalizer", "monitoringMode": "always_active", "minValid": -999999, "maxValid": 999999, "unit": "m³", "collapseTag": false }
+      }
+    },
+    "OHT4": {
+      "stationName": "OHT-4 (Ward No. 10, 200 kL)",
+      "section": "oht",
+      "subsection": "OHT-4",
+      "topic": "mohgaon/oht-4",
+      "tags": {
+        "OHT4-PT": { "mqttKey": "PT", "label": "Pressure (PT)", "monitoringMode": "always_active", "minValid": -0.05, "maxValid": 16, "unit": "Bar", "collapseTag": true },
+        "OHT4-LT": { "mqttKey": "LT", "label": "Level (LT)", "monitoringMode": "always_active", "minValid": 0, "maxValid": 100, "unit": "%", "collapseTag": true, "collapseEvidence": true },
+        "OHT4-Flow-IN": { "mqttKey": "EFM_FLOW", "label": "Flow Meter (Inlet)", "monitoringMode": "always_active", "minValid": 0, "maxValid": 150, "unit": "m³/hr", "collapseTag": true },
+        "OHT4-Totalizer": { "mqttKey": "EFM_1_2", "label": "Totalizer", "monitoringMode": "always_active", "minValid": -999999, "maxValid": 999999, "unit": "m³", "collapseTag": false }
+      }
+    }
+  }
+}

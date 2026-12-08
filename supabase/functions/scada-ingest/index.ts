@@ -1,6 +1,12 @@
-/// <reference path="./deno.d.ts" />
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { createClient } from "npm:@supabase/supabase-js@2.45.0";
 import mqtt from "npm:mqtt@5.10.4";
+import type { Buffer } from "node:buffer";
+import { DEFAULT_TOPICS, mapReadings, parsePayload, SENSORS } from "./telemetry.ts";
+import type { ParsedMessage, Section, Sensor } from "./telemetry.ts";
+import { createCollectorAlertCapture } from "../_shared/collector-alert-capture.js";
+import alertConfig from "../_shared/alertConfig.json" with { type: "json" };
+
+declare const EdgeRuntime: { waitUntil: (job: Promise<unknown>) => void };
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -8,18 +14,6 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
 };
 
-type Section = "intake" | "wtp" | "oht";
-type Sensor = {
-  id: string;
-  mqttKey: string;
-  label: string;
-  unit: string;
-  min: number;
-  max: number;
-  section: Section;
-  subsection?: string;
-  instrumentType: "pt" | "lt" | "flow" | "totalizer" | "kw" | "ph" | "turbidity" | "chlorine" | "pump" | "combined_pt" | "fcv" | "temperature";
-};
 type MqttConfig = {
   broker_url: string | null;
   client_id: string | null;
@@ -30,154 +24,6 @@ type MqttConfig = {
   oht_topic_3: string | null;
   oht_topic_4: string | null;
 };
-type ParsedMessage = {
-  topic: string;
-  payload: Record<string, string | number>;
-  section: Section | "unknown";
-  subsection?: string;
-  timestamp: Date;
-};
-
-function normalizeSensorValue(sensor: Sensor, value: number): number | null {
-  if (!Number.isFinite(value)) return null;
-
-  // Clean up floating point near-zero noise (e.g. -2.8e-17, 1.49e-5) from PLC Modbus
-  if (Math.abs(value) < 1e-4) {
-    value = 0;
-  }
-
-  // If flow transmitter publishes Litres/hr (e.g., ~71000 L/hr, ~61622 L/hr), convert to m³/hr (~71.0 m³/hr)
-  if ((sensor.instrumentType === "flow" || sensor.id.includes("Flow")) && value > 1000 && value <= 200000) {
-    value = value / 1000;
-  }
-  if (value >= sensor.min && value <= sensor.max) return value;
-
-  const isPercentagePosition = sensor.unit === "%" &&
-    (sensor.instrumentType === "lt" || sensor.instrumentType === "fcv");
-  if (isPercentagePosition && value >= sensor.min - 2 && value <= sensor.max + 2) {
-    return Math.min(sensor.max, Math.max(sensor.min, value));
-  }
-
-  return null;
-}
-
-const DEFAULT_TOPICS = {
-  INTAKE: "mohgaon/intake",
-  WTP: "mohgaon/wtp",
-  OHT1: "mohgaon/oht-1",
-  OHT2: "mohgaon/oht-2",
-  OHT3: "mohgaon/oht-3",
-  OHT4: "mohgaon/oht-4",
-};
-
-const ohtSensors = (n: number): Sensor[] => {
-  const prefix = `OHT${n}`;
-  const subsection = `OHT-${n}`;
-  return [
-    { id: `${prefix}-PT`, mqttKey: "PT", label: "Pressure (PT)", unit: "Bar", min: 0, max: 16, section: "oht", subsection, instrumentType: "pt" },
-    { id: `${prefix}-LT`, mqttKey: "LT", label: "Level (LT)", unit: "%", min: 0, max: 100, section: "oht", subsection, instrumentType: "lt" },
-    { id: `${prefix}-Flow-IN`, mqttKey: "EFM_FLOW", label: "Flow Meter (Inlet)", unit: "m³/hr", min: 0, max: 150, section: "oht", subsection, instrumentType: "flow" },
-    { id: `${prefix}-Totalizer`, mqttKey: "EFM_1_2", label: "Totalizer", unit: "m³", min: -999999, max: 999999, section: "oht", subsection, instrumentType: "totalizer" },
-  ];
-};
-
-const SENSORS: Sensor[] = [
-  // === INTAKE sensors (logged first) — Mohgaon plant: RTU Device ID: 02500225110500008735 ===
-  // mqttKey values match exact PLC r_data tag names from mohgaon/intake topic
-  { id: "INT-PT1", mqttKey: "PT_1", label: "Pressure 1 (PT)", unit: "Bar", min: 0, max: 10, section: "intake", instrumentType: "pt" },
-  { id: "INT-PT2", mqttKey: "PT_2", label: "Pressure 2 (PT)", unit: "Bar", min: 0, max: 10, section: "intake", instrumentType: "pt" },
-  { id: "INT-CombinedPT", mqttKey: "PT_3", label: "Main Header Pressure", unit: "Bar", min: 0, max: 10, section: "intake", instrumentType: "combined_pt" },
-  { id: "INT-LT", mqttKey: "RLT", label: "Level (LT)", unit: "%", min: 0, max: 100, section: "intake", instrumentType: "lt" },
-  { id: "INT-Flow", mqttKey: "EFM_FLOW", label: "Flow Meter", unit: "m³/hr", min: 0, max: 200, section: "intake", instrumentType: "flow" },
-  { id: "INT-Totalizer", mqttKey: "EFM", label: "Totalizer", unit: "m³", min: 0, max: 999999, section: "intake", instrumentType: "totalizer" },
-  { id: "INT-Pump1", mqttKey: "", label: "VT Pump 1", unit: "", min: 0, max: 1, section: "intake", instrumentType: "pump" },
-  { id: "INT-Pump2", mqttKey: "", label: "VT Pump 2", unit: "", min: 0, max: 1, section: "intake", instrumentType: "pump" },
-  // === WTP sensors (logged second) — Mohgaon plant: 2 HT Pumps, RTU Device ID: 02500225110500007666 ===
-  // mqttKey values match exact PLC r_data tag names from mohgaon/wtp topic
-  { id: "WTP-LT-BW", mqttKey: "BW_LT", label: "Backwash Level", unit: "%", min: 0, max: 100, section: "wtp", instrumentType: "lt" },
-  { id: "WTP-LT-CW", mqttKey: "CWR_LT", label: "Clear Water Level", unit: "%", min: 0, max: 100, section: "wtp", instrumentType: "lt" },
-  // HT Pump pressures: PT_1=Pump1, PT_2=Pump2 (NOT VT pumps)
-  { id: "WTP-PT1", mqttKey: "PT_1", label: "HT Pump 1 Pressure", unit: "Bar", min: 0, max: 10, section: "wtp", instrumentType: "pt" },
-  { id: "WTP-PT2", mqttKey: "PT_2", label: "HT Pump 2 Pressure", unit: "Bar", min: 0, max: 10, section: "wtp", instrumentType: "pt" },
-  // Combined Header Pressure — PLC tag PT_3 (direct field reading, NOT a VT pump)
-  { id: "WTP-HeaderPT", mqttKey: "PT_3", label: "Combined Header Pressure", unit: "Bar", min: 0, max: 10, section: "wtp", instrumentType: "combined_pt" },
-  // Inlet flow/totalizer: RAW_EFM_FLOW = Inlet Flow Meter, RAW_EFM = Inlet Totalizer
-  { id: "WTP-Flow-IN", mqttKey: "RAW_EFM_FLOW", label: "Inlet Flow Meter", unit: "m³/hr", min: 0, max: 200, section: "wtp", instrumentType: "flow" },
-  { id: "WTP-Totalizer-IN", mqttKey: "RAW_EFM", label: "Inlet Totalizer", unit: "m³", min: 0, max: 999999, section: "wtp", instrumentType: "totalizer" },
-  // Outlet flow/totalizer: CLR_EFM_FLOW = Outlet Flow Meter, CLR_EFM = Outlet Totalizer
-  { id: "WTP-Flow-OUT", mqttKey: "CLR_EFM_FLOW", label: "Outlet Flow Meter", unit: "m³/hr", min: 0, max: 200, section: "wtp", instrumentType: "flow" },
-  { id: "WTP-Totalizer-OUT", mqttKey: "CLR_EFM", label: "Outlet Totalizer", unit: "m³", min: 0, max: 999999, section: "wtp", instrumentType: "totalizer" },
-  // Inlet analyzers: RW_PH = Inlet pH, RW_TB = Inlet Turbidity
-  { id: "WTP-PH-IN", mqttKey: "RW_PH", label: "Inlet pH", unit: "pH", min: 0, max: 14, section: "wtp", instrumentType: "ph" },
-  { id: "WTP-TA-IN", mqttKey: "RW_TB", label: "Inlet Turbidity", unit: "NTU", min: 0, max: 100, section: "wtp", instrumentType: "turbidity" },
-  // Outlet analyzers: CWR_TB = Outlet Turbidity
-  { id: "WTP-PH", mqttKey: "CWR_PH", label: "Outlet pH", unit: "pH", min: 0, max: 14, section: "wtp", instrumentType: "ph" },
-  { id: "WTP-CL", mqttKey: "CWR_CL", label: "Outlet Chlorine", unit: "PPM", min: 0, max: 20, section: "wtp", instrumentType: "chlorine" },
-  { id: "WTP-TA", mqttKey: "CWR_TB", label: "Outlet Turbidity", unit: "NTU", min: 0, max: 100, section: "wtp", instrumentType: "turbidity" },
-  // Temperature — CWR_TEM = Outlet Temperature
-  { id: "WTP-TEM", mqttKey: "CWR_TEM", label: "Outlet Temperature", unit: "°C", min: 0, max: 60, section: "wtp", instrumentType: "temperature" },
-  { id: "WTP-Pump1", mqttKey: "", label: "HT Pump 1", unit: "", min: 0, max: 1, section: "wtp", instrumentType: "pump" },
-  { id: "WTP-Pump2", mqttKey: "", label: "HT Pump 2", unit: "", min: 0, max: 1, section: "wtp", instrumentType: "pump" },
-  // === OHT sensors (logged last, OHT1 → OHT2 → OHT3 → OHT4) ===
-  ...ohtSensors(1), ...ohtSensors(2), ...ohtSensors(3), ...ohtSensors(4),
-];
-
-const PT_TO_PUMP: Record<string, string> = {
-  "INT-PT1": "INT-Pump1", "INT-PT2": "INT-Pump2",
-  "WTP-PT1": "WTP-Pump1", "WTP-PT2": "WTP-Pump2",
-};
-
-// MQTT key aliases: maps legacy/alternative key names to canonical PLC tags
-// Primary keys are the real RTU-published tag names; aliases are for backward compat
-const MQTT_KEY_ALIASES: Record<string, string[]> = {
-  // Intake tags — canonical: PT_1, PT_2, PT_3, RLT, EFM, EFM_FLOW
-  "RLT": ["RLT", "INTAKE_LT", "LEVEL", "Level"],
-  "EFM_FLOW": ["EFM_FLOW", "INTAKE_FLOW", "FLOW", "Flow", "INT_FLOW"],
-  "EFM": ["EFM", "INTAKE_TOT", "TOTALIZER", "INT_TOT"],
-  // WTP levels
-  "BW_LT": ["BW_LEVEL", "BW_LT"],
-  "CWR_LT": ["CWR_LEVEL", "CWR_LT"],
-  // Pressures — canonical RTU tags: PT_1, PT_2, PT_3
-  "PT_1": ["PT_1", "CWR_PT1", "PT_01", "INTAKE_PT1"],
-  "PT_2": ["PT_2", "CWR_PT2", "PT_02", "INTAKE_PT2"],
-  "PT_3": ["PT_3", "PT_03", "INTAKE_PT3", "PT_COM"],
-  // Inlet flow/totalizer — canonical: RAW_EFM_FLOW, RAW_EFM
-  "RAW_EFM_FLOW": ["RAW_EFM_FLOW", "FLOWMETER", "FLOW", "FLOW_IN"],
-  "RAW_EFM": ["RAW_EFM", "TOTALIZER", "TOTALIZER_IN"],
-  // Outlet flow/totalizer — canonical: CLR_EFM_FLOW, CLR_EFM
-  "CLR_EFM_FLOW": ["CLR_EFM_FLOW", "CWR_FLOW", "FLOW_OUT"],
-  "CLR_EFM": ["CLR_EFM", "CWR_TOT", "TOTALIZER_OUT"],
-  // Inlet analyzers — canonical: RW_PH, RW_TB
-  "RW_PH": ["RW_PH", "RAW_PH"],
-  "RW_TB": ["RW_TB", "RAW_TR", "RW_TR"],
-  // Outlet analyzers — canonical: CWR_PH, CWR_CL, CWR_TB, CWR_TEM
-  "CWR_PH": ["CWR_PH", "PH", "CW_PH"],
-  "CWR_CL": ["CWR_CL", "CL"],
-  "CWR_TB": ["CWR_TB", "CWR_TR", "TR", "CW_TR"],
-  "CWR_TEM": ["CWR_TEM"],
-  // OHT keys with canonical PLC tag names and aliases
-  "PT": ["PT", "PT_01", "OHT_PT"],
-  "LT": ["LT", "LEVEL", "Level", "OHT_LT"],
-  "EFM_FLOW": ["EFM_FLOW", "FLOW", "Flow", "FLOW_IN", "OHT_FLOW"],
-  "EFM_1_2": ["EFM_1_2", "TOTALIZER", "OHT_TOT"],
-  "PT_01": ["PT_01", "PT"],
-  "LEVEL": ["LEVEL", "Level", "LT"],
-  "FLOW": ["FLOW", "Flow", "FLOW_IN"],
-};
-
-/** Check if an MQTT key matches a sensor's expected key, including aliases */
-function mqttKeyMatches(sensorMqttKey: string, incomingKey: string): boolean {
-  if (!sensorMqttKey) return false;
-  // Exact match (case-insensitive)
-  if (sensorMqttKey.toUpperCase() === incomingKey.toUpperCase()) return true;
-  // Check aliases
-  const aliases = MQTT_KEY_ALIASES[sensorMqttKey];
-  if (aliases) {
-    return aliases.some(a => a.toUpperCase() === incomingKey.toUpperCase());
-  }
-  return false;
-}
-
 // Section ordering for INTAKE → WTP → OHT1 → OHT2 → OHT3 → OHT4
 function getSectionSortKey(section: Section, sensorId: string): number {
   if (section === "intake") return 0;
@@ -210,72 +56,6 @@ function getDefaultSetpoints(sensor: Sensor): { high: number | null; low: number
     default:
       return { high: null, low: null };
   }
-}
-
-function parsePayload(payload: string): Record<string, string | number>[] {
-  const results: Record<string, string | number>[] = [];
-  try {
-    const parsed = JSON.parse(payload);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      // Handle params.r_data or direct r_data array
-      const rData = (parsed as any).params?.r_data || (parsed as any).r_data;
-      if (Array.isArray(rData)) {
-        rData.forEach((item: any) => {
-          if (item && typeof item === "object") {
-            // PLC/RTU explicitly reports sensor quality in `err`. Never turn a
-            // known bad instrument reading into live or historical data.
-            const keyName = item.name ?? item.tag ?? item.key;
-            const val = item.value ?? item.val;
-            if (keyName !== undefined && val !== undefined) {
-              results.push({ [String(keyName)]: item.err !== undefined && String(item.err) !== '0' ? NaN : val });
-            }
-          }
-        });
-        if (results.length > 0) return results;
-      }
-
-      // Handle legacy single TAG / VALUE pair format
-      const keys = Object.keys(parsed);
-      const tagKey = keys.find(k => k.toUpperCase() === "TAG");
-      const valKey = keys.find(k => k.toUpperCase() === "VALUE");
-      if (tagKey && valKey && keys.length <= 3) {
-        results.push({ [String((parsed as any)[tagKey])]: (parsed as any)[valKey] });
-        return results;
-      }
-
-      // Handle direct key-value object map
-      Object.entries(parsed).forEach(([key, value]) => {
-        if (key === "params" || key === "r_data") return;
-        results.push({
-          [key]: typeof value === "object" && value !== null && "value" in value ? (value as any).value : value as any
-        });
-      });
-    } else if (Array.isArray(parsed)) {
-      parsed.forEach((item: any) => {
-        if (item && typeof item === "object") {
-          const keyName = item.name ?? item.tag ?? item.key;
-          const val = item.value ?? item.val;
-          if (keyName !== undefined && val !== undefined) {
-            results.push({ [String(keyName)]: item.err !== undefined && String(item.err) !== '0' ? NaN : val });
-          } else {
-            results.push(item);
-          }
-        } else {
-          results.push(item);
-        }
-      });
-    }
-  } catch {
-    const matches = payload.match(/\{[^}]+\}/g);
-    matches?.forEach(match => {
-      try {
-        results.push(JSON.parse(match));
-      } catch {
-        /* ignore */
-      }
-    });
-  }
-  return results;
 }
 
 function topicSetup(cfg: MqttConfig | null) {
@@ -318,6 +98,7 @@ async function collectSnapshot(
   cfg: MqttConfig | null, captureWindowMs: number,
   onMessage?: (message: ParsedMessage) => Promise<void>,
   onConnected?: () => Promise<void>,
+  alerts?: ReturnType<typeof createCollectorAlertCapture>,
 ): Promise<ParsedMessage[]> {
   const brokerUrl = normalizeBrokerUrl(cfg?.broker_url);
   const { topics, topicToSection } = topicSetup(cfg);
@@ -353,13 +134,23 @@ async function collectSnapshot(
 
     client.on("connect", () => {
       console.log(`Connected to MQTT broker at ${brokerUrl}, subscribing to: ${topics.join(", ")}`);
-      client.subscribe(topics, { qos: 0 }, (err: Error | null) => { if (err) finish(err); });
+      client.subscribe(topics, { qos: 0 }, (err, granted) => {
+        if (err) { finish(err); return; }
+        if (!settled && alerts) {
+          const observed = new Set();
+          for (const { topic, qos } of granted ?? []) {
+            const station = topicToSection.get(topic);
+            if (qos === 0 && station) observed.add(station.subsection ?? station.section);
+          }
+          alerts.setReady(observed.size === Object.keys(DEFAULT_TOPICS).length);
+        }
+      });
       if (onConnected) writes = writes.then(onConnected).catch(err => { writeError = err; });
     });
     client.on("message", (topic: string, payload: Buffer, packet: { retain?: boolean }) => {
       // Retained packets have no trustworthy acquisition timestamp in these RTUs.
       if (settled || packet.retain) return;
-      let mapped = topicToSection.get(topic);
+      let mapped: Pick<ParsedMessage, 'section' | 'subsection'> | undefined = topicToSection.get(topic);
       if (!mapped) {
         const lower = topic.toLowerCase();
         for (const [t, sec] of topicToSection.entries()) {
@@ -380,10 +171,12 @@ async function collectSnapshot(
         else if (payloadStr.includes('02500225110500009295')) mapped = { section: 'oht', subsection: 'OHT-3' };
         else mapped = { section: "unknown" as const };
       }
-      const combined: Record<string, string | number> = {};
+      const timestamp = new Date();
+      try { alerts?.packet(topic, payload, mapped, timestamp.getTime()); } catch { /* alert capture is optional */ }
+      const combined: ParsedMessage['payload'] = {};
       parsePayload(payloadStr).forEach(part => Object.assign(combined, part));
       if (Object.keys(combined).length > 0) {
-        const message = { topic, payload: combined, timestamp: new Date(), ...mapped };
+        const message = { topic, payload: combined, timestamp, ...mapped };
         messages.push(message);
         if (onMessage) writes = writes.then(() => onMessage(message)).catch(err => { writeError = err; });
       }
@@ -392,52 +185,29 @@ async function collectSnapshot(
       console.error('MQTT transport:', err.message);
       if (!onMessage) finish(err);
     });
-    client.on("close", () => { if (!onMessage && !settled && messages.length > 0) finish(); });
+    const disconnected = () => { if (!settled) alerts?.setReady(false); };
+    client.on("offline", disconnected);
+    client.on("reconnect", disconnected);
+    client.on("close", () => {
+      disconnected();
+      if (!onMessage && !settled && messages.length > 0) finish();
+    });
   });
 }
 
-function mapReadings(msg: ParsedMessage) {
-  if (msg.section === 'unknown') return [];
-  const sensors = SENSORS.filter(s => s.section === msg.section && (!s.subsection || s.subsection === msg.subsection) && s.mqttKey);
-  const rows = new Map<string, {tag_id: string; section: Section; value: number | null; quality: string; received_at: string; mqtt_topic: string}>();
-
-  // For OHT payloads, resolve active flow tag between EFM_FLOW and EFM_FLOW_2
-  const currentPayload: Record<string, string | number> = { ...msg.payload };
-  if (msg.section === 'oht') {
-    const efmFlowNum = Number(currentPayload.EFM_FLOW);
-    const efmFlow2Num = Number(currentPayload.EFM_FLOW_2);
-    if (!isNaN(efmFlow2Num)) {
-      if (efmFlow2Num > 0) {
-        if (isNaN(efmFlowNum) || efmFlowNum <= 0.05 || efmFlowNum > 1000 || efmFlowNum < 0) {
-          currentPayload.EFM_FLOW = efmFlow2Num > 100 ? efmFlow2Num / 1000 : efmFlow2Num;
-        }
-      } else if (efmFlow2Num === 0 && (isNaN(efmFlowNum) || efmFlowNum < 0 || efmFlowNum > 1000 || Math.abs(efmFlowNum) < 1e-4)) {
-        currentPayload.EFM_FLOW = 0;
-      }
-    }
-    // Delete auxiliary channel registers so they don't overwrite primary instruments
-    delete currentPayload.EFM_FLOW_2;
-    delete currentPayload.EFM_2_1;
-    delete currentPayload.EFM_2_2;
-    delete currentPayload.EFM_1_1;
-  }
-
-  for (const [key, raw] of Object.entries(currentPayload)) {
-    const sensor = sensors.find(s => mqttKeyMatches(s.mqttKey, key));
-    if (!sensor) continue;
-    let value = raw === '' || raw === null || typeof raw === 'boolean' ? NaN : Number(raw);
-    const normalized = normalizeSensorValue(sensor, value);
-    rows.set(sensor.id, {tag_id:sensor.id, section:sensor.section, value:normalized,
-      quality:normalized === null ? 'fault' : 'good', received_at:msg.timestamp.toISOString(), mqtt_topic:msg.topic});
-    const pump = PT_TO_PUMP[sensor.id];
-    if (pump) rows.set(pump, {tag_id:pump,section:sensor.section,value:normalized === null ? null : normalized > 1.5 ? 1 : 0,
-      quality:normalized === null ? 'fault' : 'good',received_at:msg.timestamp.toISOString(),mqtt_topic:msg.topic});
-  }
-  return [...rows.values()];
-}
-
-async function runCollector(supabase: ReturnType<typeof createClient>, cfg: MqttConfig | null, runId: string) {
+async function runCollector(supabase: ReturnType<typeof makeClient>, cfg: MqttConfig | null, runId: string) {
   let messages = 0, saved = 0;
+  const alerts = Deno.env.get("ALERT_CRON_SECRET") ? createCollectorAlertCapture({
+    config: alertConfig,
+    log: console.warn,
+    write: async ({ at, ready, frames, finish }: { at: number; ready: boolean; frames: unknown[]; finish: boolean }) => {
+      const { data, error } = await supabase.rpc('scada_alert_capture', {
+        p_owner: runId, p_at: at, p_ready: ready, p_frames: frames, p_finish: finish,
+      }).abortSignal(AbortSignal.timeout(3000));
+      if (error) throw error;
+      return data === true;
+    },
+  }) : undefined;
   try {
     // Only insert missing definitions; preserve operator alarm configuration.
     const { error: configError } = await supabase.from('tag_config').upsert(SENSORS.map(s => ({
@@ -463,24 +233,30 @@ async function runCollector(supabase: ReturnType<typeof createClient>, cfg: Mqtt
     }, async () => {
       const {error} = await supabase.from('telemetry_ingest_runs').update({status:'connected',connected_at:new Date().toISOString()}).eq('id',runId);
       if (error) throw error;
-    });
+    }, alerts);
     const {error} = await supabase.from('telemetry_ingest_runs').update({
       status:messages ? 'completed' : 'no_data',finished_at:new Date().toISOString(),message_count:messages,saved_count:saved,
     }).eq('id',runId);
     if (error) throw error;
   } catch (err) {
+    alerts?.setReady(false);
     const message = err instanceof Error ? err.message : JSON.stringify(err);
     console.error('Collector failed:', message);
     await supabase.from('telemetry_ingest_runs').update({status:'failed',finished_at:new Date().toISOString(),error_message:message}).eq('id',runId);
+  } finally {
+    await alerts?.finish();
   }
 }
+
+// Keep the inferred client type consistent with the concrete instance used by the handler.
+const makeClient = (url: string, key: string) => createClient(url, key);
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   const started = Date.now();
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-  const supabase = createClient(supabaseUrl, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const supabase = makeClient(supabaseUrl, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 
   try {

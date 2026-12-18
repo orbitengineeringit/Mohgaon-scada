@@ -16,6 +16,7 @@ import { CalendarIcon, Loader2, TrendingUp, History, RefreshCw, Activity, BarCha
 import { cn } from '@/lib/utils';
 import { logError } from '@/lib/errorLogger';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { loadColdArchiveRawLogs, loadColdArchiveAggregates } from '@/lib/coldArchiveReader';
 import {
   LineChart,
   Line,
@@ -194,12 +195,44 @@ const SensorTrendModal: React.FC<SensorTrendModalProps> = ({
         if (data && data.length > 0) { allData = [...allData, ...data]; page++; hasMore = data.length === PAGE_SIZE; }
         else { hasMore = false; }
       }
-      if (allData.length > 0) {
-        setHistoricalData(allData.map((item) => ({
-          timestamp: item.timestamp,
-          value: Number(item.value),
-          time: format(new Date(item.timestamp), 'MMM dd HH:mm'),
-        })));
+
+      // Cold-archive fallback for closed archived months
+      const archiveRes = await loadColdArchiveRawLogs({
+        startIso: startTime,
+        endIso: endTime,
+        tagId,
+        sectionFilters: [section],
+        only5MinOrNullSource: true,
+      });
+
+      const mergedByTs = new Map<string, number>();
+      for (const row of archiveRes.rows) {
+        mergedByTs.set(row.timestamp, Number(row.value));
+      }
+      if (archiveRes.rows.length === 0 && allData.length === 0) {
+        const archiveAggs = await loadColdArchiveAggregates({
+          startIso: startTime,
+          endIso: endTime,
+          tagId,
+          section,
+        });
+        for (const agg of archiveAggs) {
+          mergedByTs.set(agg.bucket_start, Number(agg.avg_value));
+        }
+      }
+      for (const item of allData) {
+        mergedByTs.set(item.timestamp, Number(item.value));
+      }
+
+      if (mergedByTs.size > 0) {
+        const sortedPoints = Array.from(mergedByTs.entries())
+          .sort((a, b) => Date.parse(a[0]) - Date.parse(b[0]))
+          .map(([ts, val]) => ({
+            timestamp: ts,
+            value: val,
+            time: format(new Date(ts), 'MMM dd HH:mm'),
+          }));
+        setHistoricalData(sortedPoints);
       } else { setHistoricalData([]); }
     } catch (error) { logError('SensorTrend.fetchHistorical', error); }
     finally { setIsLoading(false); }

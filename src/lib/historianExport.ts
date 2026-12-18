@@ -2,6 +2,7 @@ import { format, startOfDay, endOfDay } from 'date-fns';
 import ExcelJS from 'exceljs';
 import { supabase } from '@/integrations/supabase/client';
 import { logError } from '@/lib/errorLogger';
+import { loadColdArchiveRawLogs } from '@/lib/coldArchiveReader';
 
 export type ExportInterval = 'all' | '1m' | '30m' | '1h' | '1d';
 export type ExportFormat = 'excel' | 'csv';
@@ -505,6 +506,42 @@ export async function exportHistorianData(options: ExportOptions): Promise<{ tot
 
   const useOhtFilter = ohtPrefixes.length > 0 && sectionFilters.includes('oht') && !sectionFilters.includes('intake') && !sectionFilters.includes('wtp');
   const ohtOr = useOhtFilter ? ohtPrefixes.map(p => `tag_id.like.${p}%`).join(',') : null;
+
+  // Step 2b: Merge matching cold-archive (.csv.gz) records for dates older than hot DB retention
+  const archiveResult = await loadColdArchiveRawLogs({
+    startIso: startOfDay(startDate).toISOString(),
+    endIso: endOfDay(endDate).toISOString(),
+    sectionFilters,
+    ohtPrefixes,
+    excludeTagIds: new Set(UNINSTALLED_TAG_IDS),
+    only5MinOrNullSource: true,
+    abortSignal,
+  });
+
+  if (archiveResult.rows.length > 0) {
+    totalRawFetched += archiveResult.rows.length;
+    for (const row of archiveResult.rows) {
+      const t = new Date(row.timestamp).getTime();
+      const bucket = Math.floor(t / DEDUP_BUCKET_MS);
+      const key = `${row.tag_id}|${bucket}`;
+      const existing = dedupMap.get(key);
+
+      if (!existing || new Date(existing.timestamp).getTime() < t) {
+        const meta = tagConfigMap.get(row.tag_id);
+        dedupMap.set(key, {
+          id: row.id,
+          tag_id: row.tag_id,
+          section: row.section,
+          value: row.value,
+          timestamp: row.timestamp,
+          received_at: row.received_at,
+          tag_config: meta ? { label: meta.label, unit: meta.unit } : null,
+          _tBucket: bucket,
+          _secOrder: getSectionOrder(row.section, row.tag_id),
+        });
+      }
+    }
+  }
 
   // Step 3: Concurrent time-sliced fetcher (up to 3 parallel slices)
   const CONCURRENCY = Math.min(3, Math.max(1, totalSlices));

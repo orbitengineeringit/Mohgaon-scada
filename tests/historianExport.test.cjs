@@ -89,6 +89,9 @@ const exporter = loadModule('src/lib/historianExport.ts', {
   'exceljs': mockExcelJS,
   '@/integrations/supabase/client': { supabase: mockSupabase },
   '@/lib/errorLogger': { logError: () => {} },
+  '@/lib/coldArchiveReader': {
+    loadColdArchiveRawLogs: async () => ({ rows: [], archivesUsed: [] }),
+  },
   'date-fns': require('date-fns'),
 }).exports;
 

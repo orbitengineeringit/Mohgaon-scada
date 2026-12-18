@@ -16,12 +16,8 @@ serve(async (req) => {
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
 
-    // Service-role client for all DB operations
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    // ----------------------------------------------------------------
-    // Auth path 1: x-cron-key (for pg_cron scheduled calls)
-    // ----------------------------------------------------------------
     const cronKey = req.headers.get('x-cron-key');
     let calledByCron = false;
     if (cronKey) {
@@ -39,9 +35,6 @@ serve(async (req) => {
       }
       calledByCron = true;
     } else {
-      // ----------------------------------------------------------------
-      // Auth path 2: Bearer JWT (for manual admin UI calls)
-      // ----------------------------------------------------------------
       const authHeader = req.headers.get('Authorization');
       if (!authHeader?.startsWith('Bearer ')) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
@@ -62,7 +55,6 @@ serve(async (req) => {
         });
       }
 
-      // Admin role check
       const { data: isAdmin } = await userClient.rpc('has_role', { _user_id: user.id, _role: 'admin' });
       if (!isAdmin) {
         return new Response(JSON.stringify({ error: 'Forbidden' }), {
@@ -72,77 +64,101 @@ serve(async (req) => {
       }
     }
 
-    // ----------------------------------------------------------------
-    // Determine the bucket to aggregate
-    // ----------------------------------------------------------------
     const now = new Date();
     const bucketStart = new Date(now);
 
     if (calledByCron) {
-      // When called by pg_cron (at HH:02), aggregate the PREVIOUS complete hour.
-      // e.g., at 14:02 → aggregate bucket 13:00–14:00 (full, closed bucket).
-      bucketStart.setHours(now.getHours() - 1, 0, 0, 0);
+      bucketStart.setUTCHours(now.getUTCHours() - 1, 0, 0, 0);
     } else {
-      // When triggered manually, aggregate the current incomplete hour.
-      bucketStart.setMinutes(0, 0, 0);
+      bucketStart.setUTCMinutes(0, 0, 0);
     }
 
     const bucketEnd = new Date(bucketStart);
-    bucketEnd.setHours(bucketEnd.getHours() + 1);
+    bucketEnd.setUTCHours(bucketEnd.getUTCHours() + 1);
 
-    console.log(`[aggregate-data] Aggregating bucket: ${bucketStart.toISOString()} → ${bucketEnd.toISOString()} (calledByCron=${calledByCron})`);
+    console.log(`[aggregate-data] Aggregating bucket: ${bucketStart.toISOString()} -> ${bucketEnd.toISOString()} (calledByCron=${calledByCron})`);
 
-    // ----------------------------------------------------------------
-    // Fetch active tag configs
-    // ----------------------------------------------------------------
     const { data: tagConfigs, error: tcError } = await supabase
       .from('tag_config')
       .select('id, tag_id, section')
       .eq('is_active', true);
 
     if (tcError) throw tcError;
-
-    let aggregatedCount = 0;
-
-    // ----------------------------------------------------------------
-    // Process each tag: compute avg/min/max from historian_logs
-    // ----------------------------------------------------------------
+    const activeById = new Map<string, { id: string; tag_id: string; section: string }>();
     for (const tc of tagConfigs || []) {
+      activeById.set(tc.id, tc);
+    }
+
+    // Fetch all logs for this 1-hour bucket in paginated batches using (timestamp DESC, tag_id) index
+    const stats = new Map<string, { sum: number; min: number; max: number; count: number }>();
+    const PAGE = 1000;
+    let page = 0;
+    let hasMore = true;
+
+    while (hasMore) {
+      const from = page * PAGE;
+      const to = from + PAGE - 1;
       const { data: logs, error: logsError } = await supabase
         .from('historian_logs')
-        .select('value')
-        .eq('tag_config_id', tc.id)
+        .select('tag_config_id, value')
         .gte('timestamp', bucketStart.toISOString())
-        .lt('timestamp', bucketEnd.toISOString());
+        .lt('timestamp', bucketEnd.toISOString())
+        .order('timestamp', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to);
 
-      if (logsError || !logs || logs.length === 0) continue;
+      if (logsError) throw logsError;
+      if (!logs || logs.length === 0) {
+        hasMore = false;
+        break;
+      }
 
-      const values = logs.map(l => Number(l.value));
-      const avg = values.reduce((a, b) => a + b, 0) / values.length;
-      const min = Math.min(...values);
-      const max = Math.max(...values);
+      for (const row of logs) {
+        if (!activeById.has(row.tag_config_id)) continue;
+        const val = Number(row.value);
+        if (!Number.isFinite(val)) continue;
+        const cur = stats.get(row.tag_config_id);
+        if (!cur) {
+          stats.set(row.tag_config_id, { sum: val, min: val, max: val, count: 1 });
+        } else {
+          cur.sum += val;
+          if (val < cur.min) cur.min = val;
+          if (val > cur.max) cur.max = val;
+          cur.count += 1;
+        }
+      }
 
+      page++;
+      hasMore = logs.length === PAGE;
+    }
+
+    const upserts = [];
+    for (const [tagConfigId, agg] of stats.entries()) {
+      const tc = activeById.get(tagConfigId)!;
+      upserts.push({
+        tag_config_id: tc.id,
+        tag_id: tc.tag_id,
+        section: tc.section,
+        bucket_start: bucketStart.toISOString(),
+        bucket_size: '1h',
+        avg_value: parseFloat((agg.sum / agg.count).toFixed(4)),
+        min_value: parseFloat(agg.min.toFixed(4)),
+        max_value: parseFloat(agg.max.toFixed(4)),
+        sample_count: agg.count,
+      });
+    }
+
+    if (upserts.length > 0) {
       const { error: upsertError } = await supabase
         .from('historian_aggregates')
-        .upsert({
-          tag_config_id: tc.id,
-          tag_id: tc.tag_id,
-          section: tc.section,
-          bucket_start: bucketStart.toISOString(),
-          bucket_size: '1h',
-          avg_value: parseFloat(avg.toFixed(4)),
-          min_value: parseFloat(min.toFixed(4)),
-          max_value: parseFloat(max.toFixed(4)),
-          sample_count: values.length,
-        }, { onConflict: 'tag_config_id,bucket_start,bucket_size', ignoreDuplicates: false });
-
-      if (!upsertError) aggregatedCount++;
+        .upsert(upserts, { onConflict: 'tag_config_id,bucket_start,bucket_size', ignoreDuplicates: false });
+      if (upsertError) throw upsertError;
     }
 
     return new Response(
       JSON.stringify({
         success: true,
-        aggregated: aggregatedCount,
+        aggregated: upserts.length,
         bucket: bucketStart.toISOString(),
         bucket_end: bucketEnd.toISOString(),
       }),

@@ -20,7 +20,9 @@ import {
   getDisplaySection,
   getSectionOrder,
   exportHistorianData,
+  fetchTagConfigMap,
 } from '@/lib/historianExport';
+import { loadColdArchiveRawLogs } from '@/lib/coldArchiveReader';
 import { useScada } from '@/contexts/ScadaContext';
 import { 
   Download, 
@@ -227,6 +229,7 @@ const HistoryPage: React.FC = () => {
   });
   const [logs, setLogs] = useState<HistorianLog[]>([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [archiveMonthsCount, setArchiveMonthsCount] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -326,15 +329,77 @@ const HistoryPage: React.FC = () => {
         dataQuery = dataQuery.or(ohtFilter);
       }
 
-      const [countResult, dataResult] = await Promise.all([countQuery, dataQuery]);
+      const [countResult, dataResult, archiveResult, tagConfigMap] = await Promise.all([
+        countQuery,
+        dataQuery,
+        loadColdArchiveRawLogs({
+          startIso: startTime,
+          endIso: endTime,
+          sectionFilters,
+          ohtPrefixes,
+          excludeTagIds: new Set(UNINSTALLED_TAG_IDS),
+          only5MinOrNullSource: true,
+          abortSignal: abortControllerRef.current.signal,
+        }),
+        fetchTagConfigMap(),
+      ]);
 
       if (countResult.error) throw countResult.error;
       if (dataResult.error) throw dataResult.error;
 
-      const total = countResult.count || 0;
+      const BUCKET_MS = 5 * 60 * 1000;
+      const dbTotal = countResult.count || 0;
+      const dbRows = (dataResult.data as unknown as HistorianLog[]) || [];
+
+      // Prepare deduplicated cold-archive rows (newest first) for any archived months in range
+      let archiveRowsForPage: HistorianLog[] = [];
+      let archiveTotal = 0;
+
+      if (archiveResult.rows.length > 0) {
+        const archiveSorted = archiveResult.rows
+          .map((r) => {
+            const meta = tagConfigMap.get(r.tag_id);
+            return {
+              id: r.id,
+              tag_id: r.tag_id,
+              section: r.section,
+              value: r.value,
+              timestamp: r.timestamp,
+              received_at: r.received_at,
+              tag_config: meta ? { label: meta.label, unit: meta.unit } : null,
+            } as HistorianLog;
+          })
+          .sort((a, b) => {
+            const ta = Math.floor(new Date(a.timestamp).getTime() / BUCKET_MS);
+            const tb = Math.floor(new Date(b.timestamp).getTime() / BUCKET_MS);
+            if (ta !== tb) return tb - ta;
+            const oa = getSectionOrder(a.section, a.tag_id);
+            const ob = getSectionOrder(b.section, b.tag_id);
+            if (oa !== ob) return oa - ob;
+            return a.tag_id.localeCompare(b.tag_id);
+          });
+
+        const seenArchive = new Set<string>();
+        const dedupedArchive = archiveSorted.filter((log) => {
+          const bucketTs = Math.floor(new Date(log.timestamp).getTime() / BUCKET_MS);
+          const key = `${bucketTs}_${log.tag_id}`;
+          if (seenArchive.has(key)) return false;
+          seenArchive.add(key);
+          return true;
+        });
+
+        archiveTotal = dedupedArchive.length;
+        const archiveStartIdx = Math.max(0, offset - dbTotal);
+        const needFromArchive = Math.max(0, currentSize - dbRows.length);
+        archiveRowsForPage = dedupedArchive.slice(archiveStartIdx, archiveStartIdx + needFromArchive);
+      }
+
+      setArchiveMonthsCount(archiveResult.archivesUsed.length);
+      const total = dbTotal + archiveTotal;
       setTotalCount(total);
-      const sorted = [...(dataResult.data as unknown as HistorianLog[])].sort((a, b) => {
-        const BUCKET_MS = 5 * 60 * 1000;
+
+      const combined = [...dbRows, ...archiveRowsForPage];
+      const sorted = combined.sort((a, b) => {
         const ta = Math.floor(new Date(a.timestamp).getTime() / BUCKET_MS);
         const tb = Math.floor(new Date(b.timestamp).getTime() / BUCKET_MS);
         if (ta !== tb) return tb - ta;
@@ -346,7 +411,6 @@ const HistoryPage: React.FC = () => {
 
       // Deduplicate: Ensure exactly 1 entry per tag_id per 5-minute snapshot bucket
       const seenTagBucket = new Set<string>();
-      const BUCKET_MS = 5 * 60 * 1000;
       const deduplicated = sorted.filter(log => {
         const bucketTs = Math.floor(new Date(log.timestamp).getTime() / BUCKET_MS);
         const key = `${bucketTs}_${log.tag_id}`;
@@ -357,7 +421,7 @@ const HistoryPage: React.FC = () => {
 
       setLogs(deduplicated);
       setCurrentPage(page);
-      if (page === 1) toast({ title: 'Data Loaded', description: `Loaded ${deduplicated.length} records on this page (${total.toLocaleString()} total found).` });
+      if (page === 1) toast({ title: 'Data Loaded', description: `Loaded ${deduplicated.length} records on this page (${total.toLocaleString()} total found${archiveResult.archivesUsed.length > 0 ? ', includes cold archive' : ''}).` });
     } catch (error: any) {
       if (error?.name === 'AbortError') return;
       logError('History.fetchLogs', error);
@@ -558,6 +622,11 @@ const HistoryPage: React.FC = () => {
               {totalCount > 0 && (
                 <span className="text-[10px] sm:text-xs font-semibold px-2 sm:px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 sm:ml-2">
                   {totalCount.toLocaleString()} total
+                </span>
+              )}
+              {archiveMonthsCount > 0 && (
+                <span className="text-[10px] sm:text-xs font-semibold px-2 sm:px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
+                  Includes Cold Archive ({archiveMonthsCount} mo)
                 </span>
               )}
             </CardTitle>

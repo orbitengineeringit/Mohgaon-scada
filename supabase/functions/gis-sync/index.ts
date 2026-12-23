@@ -187,7 +187,7 @@ Deno.serve(async (req) => {
   const includedStations: string[] = [];
   const skippedStations: string[] = [];
   const sourceLatestAt: Record<string, string> = {};
-  const invalidReadings = new Map<string, { value: number; timestamp: string }>();
+  const invalidReadings = new Map<string, { reason: "no_data" | "stale" | "fault" | "out_of_range"; value: number | null; timestamp: string | null }>();
 
   try {
     // 1) Load GIS config
@@ -211,29 +211,64 @@ Deno.serve(async (req) => {
       .order("received_at", { ascending: false });
     if (hErr) throw new Error(`telemetry_latest: ${hErr.message}`);
 
-    const latest = new Map<string, { value: number; timestamp: string }>();
+    const latest = new Map<string, { value: number; timestamp: string; quality: string | null; rawValue: unknown }>();
     for (const r of rows ?? []) {
-      if (!latest.has(r.tag_id)) latest.set(r.tag_id, { value: r.quality === 'good' && r.value !== null ? Number(r.value) : NaN, timestamp: r.received_at });
+      if (!latest.has(r.tag_id)) {
+        latest.set(r.tag_id, {
+          value: r.quality === 'good' && r.value !== null ? Number(r.value) : NaN,
+          timestamp: r.received_at,
+          quality: r.quality ?? null,
+          rawValue: r.value,
+        });
+      }
     }
     const nowMs = Date.now();
+    const isFreshTimestamp = (timestamp: string | null | undefined): boolean => {
+      if (!timestamp) return false;
+      const timestampMs = Date.parse(timestamp);
+      return Number.isFinite(timestampMs) && timestampMs >= nowMs - freshnessMs && timestampMs <= nowMs + 5 * 60 * 1000;
+    };
     const fresh = (id: string) => {
       const reading = latest.get(id);
-      if (!reading) return undefined;
-      const timestampMs = Date.parse(reading.timestamp);
-      if (!Number.isFinite(timestampMs) || timestampMs < nowMs - freshnessMs || timestampMs > nowMs + 5 * 60 * 1000) {
-        return undefined;
-      }
+      if (!reading || !isFreshTimestamp(reading.timestamp)) return undefined;
       return reading;
     };
+    // Classify every expected tag so gis_sync_logs captures exact omission reasons.
+    for (const id of allIds) {
+      const reading = latest.get(id);
+      if (!reading) {
+        invalidReadings.set(id, { reason: "no_data", value: null, timestamp: null });
+        continue;
+      }
+      if (!isFreshTimestamp(reading.timestamp)) {
+        invalidReadings.set(id, {
+          reason: "stale",
+          value: Number.isFinite(reading.value) ? reading.value : null,
+          timestamp: reading.timestamp ?? null,
+        });
+        continue;
+      }
+      if (reading.quality !== "good" || reading.rawValue === null || !Number.isFinite(reading.value)) {
+        invalidReadings.set(id, {
+          reason: "fault",
+          value: null,
+          timestamp: reading.timestamp ?? null,
+        });
+        continue;
+      }
+      if (normalizeReading(id, reading.value) === undefined) {
+        invalidReadings.set(id, {
+          reason: "out_of_range",
+          value: reading.value,
+          timestamp: reading.timestamp ?? null,
+        });
+      }
+    }
     const v = (id: string) => {
       const reading = fresh(id);
       if (!reading) return undefined;
-      const normalized = normalizeReading(id, reading.value);
-      if (normalized === undefined) {
-        invalidReadings.set(id, reading);
-        return undefined;
-      }
-      return normalized;
+      if (reading.quality !== "good" || reading.rawValue === null || !Number.isFinite(reading.value)) return undefined;
+      return normalizeReading(id, reading.value);
     };
     const stationTimestamp = (ids: string[]): string | undefined => {
       const timestamps = ids
@@ -385,10 +420,12 @@ Deno.serve(async (req) => {
   }
 
   // 5) Audit log (always)
+  const invalidReadingsObj = Object.fromEntries(invalidReadings);
   try {
     await supabase.from("gis_sync_logs").insert({
       endpoint, request_payload: sanitisedPayload, response_status: responseStatus,
       response_body: responseBody, success, error_message: errorMessage, duration_ms: duration,
+      invalid_readings: invalidReadingsObj,
     });
   } catch (_) { /* swallow */ }
 
@@ -397,10 +434,11 @@ Deno.serve(async (req) => {
     proof: {
       endpoint, status: responseStatus, response: responseBody, duration_ms: duration,
       freshness_minutes: freshnessMinutes,
+      flow_unit: useStrictMld ? "MLD" : "m³/hr",
       included_stations: includedStations,
       skipped_stations: skippedStations,
       source_latest_at: sourceLatestAt,
-      invalid_readings: Object.fromEntries(invalidReadings),
+      invalid_readings: invalidReadingsObj,
     },
     request_payload: sanitisedPayload, error: errorMessage,
   }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });

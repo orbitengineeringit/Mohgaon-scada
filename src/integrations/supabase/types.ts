@@ -297,6 +297,7 @@ export type Database = {
           endpoint: string
           error_message: string | null
           id: string
+          invalid_readings: Json | null
           request_payload: Json | null
           response_body: string | null
           response_status: number | null
@@ -308,6 +309,7 @@ export type Database = {
           endpoint: string
           error_message?: string | null
           id?: string
+          invalid_readings?: Json | null
           request_payload?: Json | null
           response_body?: string | null
           response_status?: number | null
@@ -319,6 +321,7 @@ export type Database = {
           endpoint?: string
           error_message?: string | null
           id?: string
+          invalid_readings?: Json | null
           request_payload?: Json | null
           response_body?: string | null
           response_status?: number | null

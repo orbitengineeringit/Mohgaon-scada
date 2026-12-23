@@ -169,6 +169,7 @@ async function collectSnapshot(
         else if (payloadStr.includes('02500225110500009028')) mapped = { section: 'oht', subsection: 'OHT-1' };
         else if (payloadStr.includes('02500225110500007237')) mapped = { section: 'oht', subsection: 'OHT-2' };
         else if (payloadStr.includes('02500225110500009295')) mapped = { section: 'oht', subsection: 'OHT-3' };
+        else if (payloadStr.includes('02500225110500007301')) mapped = { section: 'oht', subsection: 'OHT-4' };
         else mapped = { section: "unknown" as const };
       }
       const timestamp = new Date();

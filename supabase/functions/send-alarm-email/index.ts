@@ -201,7 +201,7 @@ const handler = async (req: Request): Promise<Response> => {
             </div>
             <div style="background:#1f2937;color:#9ca3af;padding:20px 25px;text-align:center;">
               <p style="margin:0 0 5px;font-size:14px;color:#ffffff;">${plantName}</p>
-              <p style="margin:0;font-size:12px;">Powered by Orbit Engineering Group</p>
+              <p style="margin:0;font-size:12px;">Powered by Orbit Engineering Solutions</p>
               <p style="margin:10px 0 0;font-size:11px;opacity:0.7;">Automated alert. Do not reply to this email.</p>
             </div>
           </div>

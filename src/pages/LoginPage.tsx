@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Lock, User, AlertCircle, Sun, Moon } from 'lucide-react';
-import orbitLogo from '@/assets/orbit-logo-optimized.png';
+import orbitMark from '@/assets/orbit-mark.png';
 import loginBg from '@/assets/sign-in-bg.jpg';
 import { useLogoPreload } from '@/hooks/useLogoPreload';
 
@@ -11,7 +11,7 @@ const LoginPage = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const imagesReady = useLogoPreload([orbitLogo, loginBg]);
+  const imagesReady = useLogoPreload([orbitMark, loginBg]);
 
   const [isDark, setIsDark] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -84,17 +84,27 @@ const LoginPage = () => {
 
       <div className="w-full max-w-md relative z-10">
         <div className="glass-strong rounded-3xl p-8 sm:p-10 shadow-2xl border border-border/50">
-          <div className="flex items-center justify-center gap-4 mb-6">
+          <div className="flex items-center justify-center gap-3 sm:gap-4 mb-6">
             <div className="flex items-center gap-2 select-none">
               <div className="flex flex-col items-start leading-none gap-1">
                 <span className="text-[8px] sm:text-[10px] font-black tracking-[0.2em] text-cyan-600 dark:text-cyan-400 uppercase px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/20 dark:bg-cyan-400/10 dark:border-cyan-400/20">M/S</span>
-                <span className="text-xs sm:text-sm md:text-base font-black tracking-wider bg-gradient-to-r from-cyan-600 via-teal-600 to-emerald-600 dark:from-cyan-400 dark:via-teal-400 dark:to-emerald-400 bg-clip-text text-transparent drop-shadow-sm uppercase font-sans">
+                <span className="text-xs sm:text-sm md:text-base font-black tracking-wider bg-gradient-to-r from-cyan-600 via-teal-600 to-emerald-600 dark:from-cyan-400 dark:via-teal-400 dark:to-emerald-400 bg-clip-text text-transparent drop-shadow-sm uppercase font-sans whitespace-nowrap">
                   Dilip Patidar
                 </span>
               </div>
             </div>
-            <div className="w-px h-10 bg-border/50" />
-            <img src={orbitLogo} alt="Orbit" className="h-8 sm:h-10 w-auto" loading="eager" decoding="sync" fetchPriority="high" />
+            <div className="w-px h-10 bg-border/50 shrink-0" />
+            <div className="flex items-center gap-2 select-none">
+              <img src={orbitMark} alt="" aria-hidden="true" className="h-7 sm:h-9 w-auto object-contain shrink-0 dark:brightness-110" loading="eager" decoding="sync" fetchPriority="high" />
+              <div className="flex flex-col items-start leading-none gap-0.5">
+                <span className="text-xs sm:text-sm font-black tracking-wider text-sky-700 dark:text-sky-400 uppercase leading-none">
+                  Orbit
+                </span>
+                <span className="text-[6.5px] sm:text-[7.5px] font-bold tracking-[0.09em] sm:tracking-[0.11em] text-muted-foreground uppercase leading-none whitespace-nowrap">
+                  Engineering Solutions
+                </span>
+              </div>
+            </div>
           </div>
 
           <div className="text-center mb-6">
@@ -167,9 +177,11 @@ const LoginPage = () => {
             </button>
           </form>
 
-          <p className="text-center text-[11px] text-muted-foreground mt-6">
-            Powered by M/s Dilip Patidar × Orbit Automation
-          </p>
+          <div className="mt-6 pt-4 border-t border-border/40 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground flex-wrap">
+            <span>Powered by</span>
+            <img src={orbitMark} alt="" aria-hidden="true" className="h-3.5 w-auto object-contain shrink-0 dark:brightness-110" />
+            <span className="font-semibold text-foreground/85">Orbit Engineering Solutions</span>
+          </div>
         </div>
       </div>
     </div>

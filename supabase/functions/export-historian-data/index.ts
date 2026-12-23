@@ -630,7 +630,7 @@ serve(async (req) => {
                       </div>
                       <div style="background:#1f2937;color:#9ca3af;padding:20px 25px;text-align:center;font-size:12px;">
                         <p style="margin:0 0 5px;color:#ffffff;font-weight:600;">${plantName}</p>
-                        <p style="margin:0;">Powered by Orbit Engineering Group</p>
+                        <p style="margin:0;">Powered by Orbit Engineering Solutions</p>
                       </div>
                     </div>
                   </body></html>`,

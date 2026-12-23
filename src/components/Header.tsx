@@ -2,7 +2,7 @@ import React, { useState, useEffect, forwardRef, memo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, History, BellRing, FileSpreadsheet, Sun, Moon } from 'lucide-react';
 import { useAlarm } from '@/contexts/AlarmContext';
-import orbitLogo from '@/assets/orbit-logo-optimized.png';
+import orbitMark from '@/assets/orbit-mark.png';
 import { useAuth } from '@/contexts/AuthContext';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 
@@ -68,7 +68,7 @@ const Header = memo(forwardRef<HTMLElement>((_, ref) => {
 
             <div className="w-px h-4 sm:h-5 md:h-6 bg-border/40 flex-shrink-0 hidden sm:block" />
             <div className="relative flex-shrink-0">
-              <img src={orbitLogo} alt="Orbit" className="h-5 sm:h-6 md:h-8 w-auto" loading="eager" />
+              <img src={orbitMark} alt="Orbit Engineering Solutions" title="Orbit Engineering Solutions" className="h-5 sm:h-6 md:h-7 w-auto object-contain dark:brightness-110" loading="eager" />
               <div className="absolute inset-0 blur-lg bg-primary/20 rounded-full -z-10" />
             </div>
             <h1 className="text-[11px] sm:text-sm md:text-lg lg:text-2xl font-bold text-foreground tracking-tight whitespace-nowrap truncate min-w-0">

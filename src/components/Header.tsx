@@ -49,7 +49,7 @@ const Header = memo(forwardRef<HTMLElement>((_, ref) => {
     <header ref={ref} className="glass-strong header-gradient-border sticky top-0 z-50">
       <div className="container mx-auto px-2 sm:px-4 py-2 sm:py-3">
         <div className="flex items-center justify-between gap-1 sm:gap-4 overflow-hidden">
-          <div className="flex items-center gap-1 sm:gap-2 md:gap-3 min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 sm:gap-2 md:gap-3 min-w-0 flex-1">
             {!isHome && (
               <button onClick={() => navigate('/')}
                 className="p-1 sm:p-1.5 md:p-2 rounded-lg sm:rounded-xl bg-secondary/80 hover:bg-secondary transition-all duration-200 hover:scale-105 active:scale-95 flex-shrink-0">
@@ -60,18 +60,25 @@ const Header = memo(forwardRef<HTMLElement>((_, ref) => {
             <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0 select-none">
               <div className="flex flex-col items-start leading-none gap-0.5 sm:gap-1">
                 <span className="text-[6px] sm:text-[8px] font-black tracking-[0.2em] text-cyan-600 dark:text-cyan-400 uppercase px-1.5 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/20 dark:bg-cyan-400/10 dark:border-cyan-400/20">M/S</span>
-                <span className="text-[9px] sm:text-xs md:text-sm font-black tracking-wider bg-gradient-to-r from-cyan-600 via-teal-600 to-emerald-600 dark:from-cyan-400 dark:via-teal-400 dark:to-emerald-400 bg-clip-text text-transparent drop-shadow-sm uppercase font-sans">
+                <span className="text-[9px] sm:text-xs md:text-sm font-black tracking-wider bg-gradient-to-r from-cyan-600 via-teal-600 to-emerald-600 dark:from-cyan-400 dark:via-teal-400 dark:to-emerald-400 bg-clip-text text-transparent drop-shadow-sm uppercase font-sans whitespace-nowrap">
                   Dilip Patidar
                 </span>
               </div>
             </div>
 
-            <div className="w-px h-4 sm:h-5 md:h-6 bg-border/40 flex-shrink-0 hidden sm:block" />
-            <div className="relative flex-shrink-0">
-              <img src={orbitMark} alt="Orbit Engineering Solutions" title="Orbit Engineering Solutions" className="h-5 sm:h-6 md:h-7 w-auto object-contain dark:brightness-110" loading="eager" />
-              <div className="absolute inset-0 blur-lg bg-primary/20 rounded-full -z-10" />
+            <div className="w-px h-6 sm:h-7 md:h-8 bg-border/50 flex-shrink-0" />
+            <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 flex-shrink-0 select-none">
+              <img src={orbitMark} alt="" aria-hidden="true" className="h-5 sm:h-6 md:h-7 w-auto object-contain shrink-0 dark:brightness-110" loading="eager" />
+              <div className="flex flex-col items-start leading-none gap-0.5">
+                <span className="text-[9px] sm:text-xs md:text-sm font-black tracking-wider text-sky-700 dark:text-sky-400 uppercase leading-none">
+                  Orbit
+                </span>
+                <span className="text-[5.5px] sm:text-[6.5px] md:text-[7.5px] font-bold tracking-[0.04em] sm:tracking-[0.09em] md:tracking-[0.11em] text-muted-foreground uppercase leading-none whitespace-nowrap">
+                  Engineering Solutions
+                </span>
+              </div>
             </div>
-            <h1 className="text-[11px] sm:text-sm md:text-lg lg:text-2xl font-bold text-foreground tracking-tight whitespace-nowrap truncate min-w-0">
+            <h1 className="hidden sm:block text-sm md:text-lg lg:text-2xl font-bold text-foreground tracking-tight whitespace-nowrap truncate min-w-0">
               Mohgaon <span className="text-gradient-primary">SCADA</span>
               <span className="hidden md:inline text-[10px] lg:text-xs font-normal text-muted-foreground ml-2">AMRUT 2.0</span>
             </h1>

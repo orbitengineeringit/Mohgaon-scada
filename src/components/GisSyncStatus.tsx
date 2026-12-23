@@ -9,23 +9,12 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
-type InvalidReason = 'no_data' | 'stale' | 'fault' | 'out_of_range';
-
-interface InvalidReading {
-  reason?: InvalidReason | string;
-  value?: number | null;
-  timestamp?: string | null;
-}
-
-type InvalidReadingsMap = Record<string, InvalidReading>;
-
 interface SyncLog {
   id: string;
   endpoint: string;
   response_status: number | null;
   response_body: string | null;
   request_payload: unknown;
-  invalid_readings?: InvalidReadingsMap | null;
   success: boolean;
   error_message: string | null;
   duration_ms: number | null;
@@ -38,22 +27,12 @@ interface SyncProof {
   response?: string;
   duration_ms?: number | null;
   freshness_minutes?: number;
-  flow_unit?: string;
   included_stations?: string[];
   skipped_stations?: string[];
   source_latest_at?: Record<string, string>;
-  invalid_readings?: InvalidReadingsMap | null;
 }
 
-type ParamRow = {
-  param: string;
-  value?: string;
-  unit?: string;
-  sensorId: string;
-  missing?: boolean;
-  reasonLabel?: string;
-  reasonTitle?: string;
-};
+type ParamRow = { param: string; value: string; unit?: string; sensorId: string };
 
 const VENDOR_KEY = 'UADDORESREG022';
 
@@ -94,51 +73,7 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
     ? value as Record<string, unknown>
     : undefined;
 
-const parseInvalidReadings = (raw: unknown): InvalidReadingsMap => {
-  const record = asRecord(raw);
-  if (!record) return {};
-  const result: InvalidReadingsMap = {};
-  for (const [tagId, entry] of Object.entries(record)) {
-    const info = asRecord(entry);
-    if (!info) continue;
-    result[tagId] = {
-      reason: typeof info.reason === 'string' ? info.reason : undefined,
-      value: typeof info.value === 'number' && Number.isFinite(info.value) ? info.value : null,
-      timestamp: typeof info.timestamp === 'string' ? info.timestamp : null,
-    };
-  }
-  return result;
-};
-
-const formatInvalidReason = (info?: InvalidReading): { label: string; title?: string } => {
-  const valueHint = info?.value !== null && info?.value !== undefined ? ` (value: ${info.value})` : '';
-  const timeHint = info?.timestamp
-    ? ` · last: ${new Date(info.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST`
-    : '';
-  switch (info?.reason) {
-    case 'fault':
-      return { label: 'RTU Fault', title: `RTU/sensor fault${valueHint}${timeHint}` };
-    case 'no_data':
-      return { label: 'No Data', title: 'No telemetry received for this sensor' };
-    case 'stale':
-      return { label: 'Stale', title: `Telemetry older than freshness window${timeHint}` };
-    case 'out_of_range':
-      return { label: 'Out of Range', title: `Out-of-range reading rejected${valueHint}${timeHint}` };
-    default:
-      if (info?.value !== null && info?.value !== undefined) {
-        return { label: 'Out of Range', title: `Rejected value: ${info.value}${timeHint}` };
-      }
-      return { label: 'Not Sent', title: info?.reason ? `${info.reason}${valueHint}${timeHint}` : 'Omitted from payload' };
-  }
-};
-
-const rowsFromPayload = (
-  payload: unknown,
-  key: string,
-  deviceId: string,
-  invalidReadings: InvalidReadingsMap,
-  flowUnit: string,
-): ParamRow[] => {
+const rowsFromPayload = (payload: unknown, key: string, deviceId: string): ParamRow[] => {
   const body = asRecord(payload);
   if (!body) return [];
   const unit = Array.isArray(body.wtpUnits) ? asRecord(body.wtpUnits[0]) : undefined;
@@ -151,32 +86,26 @@ const rowsFromPayload = (
   }
   if (!station) return [];
 
-  const flowDigits = flowUnit === 'MLD' ? 4 : 2;
-  const formatVal = (field: string, digits = 2): string | undefined => {
+  const value = (field: string, digits = 2): string | undefined => {
     const raw = station?.[field];
-    if (raw === undefined || raw === null || raw === '') return undefined;
     const numeric = typeof raw === 'number' ? raw : Number(raw);
     return Number.isFinite(numeric) ? numeric.toFixed(digits) : undefined;
   };
-  const row = (param: string, field: string, unitLabel: string, sensorId: string, digits = 2): ParamRow => {
-    const formatted = formatVal(field, digits);
-    if (formatted !== undefined) {
-      return { param, value: formatted, unit: unitLabel, sensorId };
-    }
-    const reason = formatInvalidReason(invalidReadings[sensorId]);
-    return { param, sensorId, missing: true, reasonLabel: reason.label, reasonTitle: reason.title };
+  const row = (param: string, field: string, unitLabel: string, sensorId: string, digits = 2): ParamRow | null => {
+    const formatted = value(field, digits);
+    return formatted === undefined ? null : { param, value: formatted, unit: unitLabel, sensorId };
   };
 
-  return key === 'intake'
+  const rows = key === 'intake'
     ? [
         row('Level', 'intakeWellLevel_mtr', '%', 'INT-LT'),
-        row('Outlet Flow', 'outletFlow_mld', flowUnit, 'INT-Flow', flowDigits),
+        row('Outlet Flow', 'outletFlow_mld', 'MLD', 'INT-Flow', 4),
         row('Header Pressure', 'headerActualPressure', 'Bar', 'INT-CombinedPT', 3),
       ]
     : key === 'wtp'
       ? [
-          row('Inlet Flow', 'inletFlow_mld', flowUnit, 'WTP-Flow-IN', flowDigits),
-          row('Outlet Flow', 'outletFlow_mld', flowUnit, 'WTP-Flow-OUT', flowDigits),
+          row('Inlet Flow', 'inletFlow_mld', 'MLD', 'WTP-Flow-IN', 4),
+          row('Outlet Flow', 'outletFlow_mld', 'MLD', 'WTP-Flow-OUT', 4),
           row('Raw pH', 'rawPh', 'pH', 'WTP-PH-IN'),
           row('Raw Turbidity', 'rawTurbidity', 'NTU', 'WTP-TA-IN'),
           row('Treated pH', 'treatedPh', 'pH', 'WTP-PH'),
@@ -188,9 +117,10 @@ const rowsFromPayload = (
         ]
       : [
           row('Level', 'waterLevel_mld', '%', `${key.toUpperCase()}-LT`),
-          row('Inlet Flow', 'inletFlow_mld', flowUnit, `${key.toUpperCase()}-Flow-IN`, flowDigits),
+          row('Inlet Flow', 'inletFlow_mld', 'MLD', `${key.toUpperCase()}-Flow-IN`, 4),
           row('Pressure', 'inletPressure', 'Bar', `${key.toUpperCase()}-PT`, 3),
         ];
+  return rows.filter((item): item is ParamRow => item !== null);
 };
 
 const GisSyncStatus = () => {
@@ -285,10 +215,6 @@ const GisSyncStatus = () => {
   // A DB audit log is authoritative. Browser-local proof is used only until
   // the corresponding audit row becomes visible, avoiding mixed attempts.
   const activeProof = lastLog ? null : lastResponse;
-  const activeInvalidReadings = lastLog
-    ? parseInvalidReadings(lastLog.invalid_readings)
-    : parseInvalidReadings(activeProof?.invalid_readings);
-  const flowUnit = lastResponse?.flow_unit ?? 'm³/hr';
   const includedStations = activeProof?.included_stations;
   const skippedStations = activeProof?.skipped_stations;
 
@@ -409,7 +335,7 @@ const GisSyncStatus = () => {
                       status={lastStatus}
                       duration={lastDuration}
                       timeStr={lastTimeStr}
-                      rows={skipped ? [] : rowsFromPayload(activePayload, d.key, d.id, activeInvalidReadings, flowUnit)}
+                      rows={rowsFromPayload(activePayload, d.key, d.id)}
                       payload={activePayload}
                       responseText={lastLog?.response_body || lastResponse?.response}
                       included={included}
@@ -515,9 +441,6 @@ const StationCard = ({ label, deviceId, success, unknown: unknownProp, status, d
 }) => {
   const [showJson, setShowJson] = useState(false);
   const [showResp, setShowResp] = useState(false);
-  const sentCount = rows.filter(r => !r.missing).length;
-  const totalCount = rows.length;
-  const isPartial = !skipped && included !== false && success && totalCount > 0 && sentCount < totalCount;
   return (
     <div className="w-[260px] sm:w-[300px] shrink-0 rounded-xl border bg-card overflow-hidden flex flex-col">
       <div className="px-3 py-2 border-b flex items-center justify-between bg-muted/30">
@@ -533,21 +456,8 @@ const StationCard = ({ label, deviceId, success, unknown: unknownProp, status, d
             </button>
           </div>
         </div>
-        <Badge
-          title={isPartial ? `${sentCount}/${totalCount} fields sent` : undefined}
-          className={`text-[9px] font-bold shrink-0 ${
-            unknownProp
-              ? 'bg-muted text-muted-foreground border-border'
-              : skipped
-                ? 'bg-muted text-muted-foreground border-border'
-                : !success || included === false
-                  ? 'bg-destructive/15 text-destructive border-destructive/30 hover:bg-destructive/15'
-                  : isPartial
-                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/15'
-                    : 'bg-success/15 text-success border-success/30 hover:bg-success/15'
-          }`}
-        >
-          {unknownProp ? '…' : skipped ? 'NOT SENT' : !success || included === false ? 'FAILED' : isPartial ? 'PARTIAL' : 'SENT'}
+        <Badge className={`text-[9px] font-bold ${unknownProp ? 'bg-muted text-muted-foreground border-border' : skipped ? 'bg-muted text-muted-foreground border-border' : success && included !== false ? 'bg-success/15 text-success border-success/30' : 'bg-destructive/15 text-destructive border-destructive/30'}`}>
+          {unknownProp ? '…' : skipped ? 'NOT SENT' : success && included !== false ? 'SENT' : 'FAILED'}
         </Badge>
       </div>
 
@@ -558,17 +468,10 @@ const StationCard = ({ label, deviceId, success, unknown: unknownProp, status, d
       </div>
 
       <div className="px-3 py-2">
-        <div className="flex items-center justify-between gap-2 mb-1.5">
-          <div className="text-[10px] font-bold tracking-wider text-muted-foreground">PARAMETERS SENT IN THIS ATTEMPT</div>
-          {isPartial && (
-            <span className="text-[9px] font-mono font-bold text-amber-700 dark:text-amber-400 shrink-0">
-              {sentCount}/{totalCount}
-            </span>
-          )}
-        </div>
+        <div className="text-[10px] font-bold tracking-wider text-muted-foreground mb-1.5">PARAMETERS SENT IN THIS ATTEMPT</div>
         {rows.length > 0 ? (
           <div className="text-[10px]">
-            <div className="grid grid-cols-[1fr_auto_auto] gap-x-1.5 sm:gap-x-2 gap-y-1 font-mono items-center">
+            <div className="grid grid-cols-[1fr_auto_auto] gap-x-2 gap-y-1 font-mono items-center">
               <div className="text-muted-foreground font-semibold">Param</div>
               <div className="text-muted-foreground font-semibold text-right">Value</div>
               <div className="text-muted-foreground font-semibold text-right">Sensor ID</div>
@@ -606,31 +509,14 @@ const StationCard = ({ label, deviceId, success, unknown: unknownProp, status, d
   );
 };
 
-const FragmentRow = ({ row }: { row: ParamRow }) => {
-  const pillClass = row.reasonLabel === 'RTU Fault'
-    ? 'bg-destructive/10 text-destructive border border-destructive/25'
-    : row.reasonLabel === 'Out of Range' || row.reasonLabel === 'Stale'
-      ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/25'
-      : 'bg-muted text-muted-foreground border border-border/60';
-
-  return (
-    <>
-      <div className={`font-semibold truncate ${row.missing ? 'text-muted-foreground' : ''}`}>{row.param}</div>
-      <div className="text-right">
-        {row.missing ? (
-          <span
-            title={row.reasonTitle}
-            className={`inline-block px-1.5 py-0.5 rounded font-semibold whitespace-nowrap text-[9px] ${pillClass}`}
-          >
-            {row.reasonLabel || 'Not Sent'}
-          </span>
-        ) : (
-          <span className="inline-block px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold whitespace-nowrap">
-            {row.value}{row.unit ? <span className="text-muted-foreground font-normal ml-1">{row.unit}</span> : null}
-          </span>
-        )}
-      </div>
-      <div className="text-right text-muted-foreground font-mono truncate max-w-[92px] sm:max-w-[110px]">{row.sensorId}</div>
-    </>
-  );
-};
+const FragmentRow = ({ row }: { row: ParamRow }) => (
+  <>
+    <div className="font-semibold">{row.param}</div>
+    <div className="text-right">
+      <span className="inline-block px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold">
+        {row.value}{row.unit ? <span className="text-muted-foreground font-normal ml-1">{row.unit}</span> : null}
+      </span>
+    </div>
+    <div className="text-right text-muted-foreground font-mono truncate max-w-[110px]">{row.sensorId}</div>
+  </>
+);

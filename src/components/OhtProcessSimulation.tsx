@@ -138,9 +138,8 @@ const OhtProcessSimulation: React.FC<OhtProcessSimulationProps> = ({ sensors, ta
 
   const tankKey = config.groupKey || `oht-${config.label.replace('#', '')}`;
 
-  // SCADA Triple-Interlock FCV Verification:
-  // Requires Flow (> 0.2 m³/h) + Pressure (>= 1.5 Bar) + Physical Water Accumulation (Level rising OR Totalizer increasing)
-  const { isConfirmedInflow, fcvOpen } = useOhtFcvInterlock({
+  // SCADA FCV Verification with hysteresis + hold across RTU publish intervals
+  const { isConfirmedInflow, fcvOpen, heldFlowVal } = useOhtFcvInterlock({
     tankKey,
     flowVal: fInVal,
     ptVal,
@@ -299,13 +298,13 @@ const OhtProcessSimulation: React.FC<OhtProcessSimulationProps> = ({ sensors, ta
           {/* Inlet Pipe before FCV */}
           <g>
             {drawPipe(inPipeBeforeFcv, pipeW)}
-            {isConfirmedInflow && fInVal > 0.2 && drawWaterFlow(inPipeBeforeFcv, fInVal)}
+            {isConfirmedInflow && drawWaterFlow(inPipeBeforeFcv, heldFlowVal, true)}
           </g>
 
           {/* Inlet Pipe after FCV */}
           <g>
             {drawPipe(inPipeAfterFcv, pipeW)}
-            {isConfirmedInflow && fInVal > 0.2 && drawWaterFlow(inPipeAfterFcv, fInVal)}
+            {isConfirmedInflow && drawWaterFlow(inPipeAfterFcv, heldFlowVal, true)}
           </g>
 
           {/* Outlet Pipe */}

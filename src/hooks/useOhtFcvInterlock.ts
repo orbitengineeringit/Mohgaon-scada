@@ -33,15 +33,20 @@ export interface OhtFcvInterlockResult {
 }
 
 /**
- * Industrial SCADA Triple-Interlock Verification Hook for Automated Flow Control Valves (FCV).
+ * Industrial SCADA Verification Hook for Automated Flow Control Valves (FCV).
  *
- * Implements a 3-Point Validation rule:
+ * Holds the valve & pipe animation state continuously from the latest received
+ * RTU packet until the next packet updates it — avoiding false ON -> OFF
+ * flapping between RTU publish intervals when tank level changes slowly or
+ * drains simultaneously while filling.
+ *
+ * Opens when:
  * 1. Flow Interlock: Fluid velocity is detected in the inlet line (Flow > 0.2 m³/h).
  * 2. Pressure Interlock: Line delivery head is active under pump pressure (PT >= 1.5 Bar).
- * 3. Accumulation Interlock: Water is physically entering and accumulating in the reservoir
- *    (Tank Level is rising OR Totalizer is incrementing).
  *
- * Rejects trapped static pressure (e.g. 10.1 Bar with zero flow), sensor drift, and dry lines.
+ * Still rejects trapped static pressure (e.g. 10.1 Bar with zero flow), sensor
+ * drift, and dry lines. Level/totalizer accumulation flags continue to be
+ * tracked for diagnostics without shutting off an actively flowing valve.
  */
 export const useOhtFcvInterlock = ({
   tankKey,
@@ -52,7 +57,6 @@ export const useOhtFcvInterlock = ({
 }: UseOhtFcvInterlockProps): OhtFcvInterlockResult => {
   const [isLevelRising, setIsLevelRising] = useState(false);
   const [isTotIncreasing, setIsTotIncreasing] = useState(false);
-  const [isWarmedUp, setIsWarmedUp] = useState(false);
 
   // 1. Flow Interlock
   const hasFlow = flowVal > 0.2;
@@ -103,7 +107,6 @@ export const useOhtFcvInterlock = ({
     }
 
     if (pruned.length >= 2) {
-      setIsWarmedUp(true);
       const oldest = pruned[0];
       const deltaLevel = ltVal - oldest.level;
       const deltaTot = totVal - oldest.tot;
@@ -116,16 +119,13 @@ export const useOhtFcvInterlock = ({
     }
   }, [tankKey, ltVal, totVal]);
 
-  // 3. Water Accumulation Check
-  // - Verified when level is physically trending upwards OR totalizer is actively ticking up
-  // - During cold startup (first 10-15s before 2nd packet), if flow is strong (> 1.0 m³/h) and pressurized,
-  //   allow seamless warm-up so operators don't see an artificial delay.
-  const isWaterAccumulating = isLevelRising || isTotIncreasing || (!isWarmedUp && hasFlow && isPressurized && flowVal > 1.0);
+  // 3. Water Accumulation Check (tracked for diagnostics)
+  const isWaterAccumulating = isLevelRising || isTotIncreasing;
 
-  // Triple-Interlock Confirmation:
-  // All three physical checks must be valid simultaneously.
-  // When flow stops (flowVal <= 0.2), hasFlow becomes false INSTANTLY, shutting off FCV immediately.
-  const isConfirmedInflow = hasFlow && isPressurized && isWaterAccumulating;
+  // Hold FCV & animation state from the latest valid RTU packet until the next
+  // packet updates flowVal/ptVal (or the tag goes offline > 15 min).
+  // Trapped static pressure (e.g. 10.1 Bar with 0 flow) stays CLOSED because hasFlow is false.
+  const isConfirmedInflow = hasFlow && isPressurized;
   const fcvOpen = isConfirmedInflow;
 
   return {
